@@ -56,6 +56,13 @@ internal class SubtitleAutoSync(
     /** One read: where, its speech mask, and its agreement with every hypothesis (ratio × offset). */
     private class Window(val start: Double, val mask: ByteArray, val scores: Array<DoubleArray>) {
         val length get() = mask.size * FRAME_S
+        /** How clearly this read alone picks a hypothesis; below [MIN_READ_Z] it heard no usable talk. */
+        val ownZ: Double = run {
+            var n = 0; var mean = 0.0; var m2 = 0.0; var best = Double.NEGATIVE_INFINITY
+            for (row in scores) for (v in row) { n++; val d = v - mean; mean += d / n; m2 += d * (v - mean); if (v > best) best = v }
+            val sd = sqrt(m2 / n)
+            if (sd > 1e-9) (best - mean) / sd else 0.0
+        }
     }
 
     /** One fit: the best hypothesis of the last reads and how clearly it won. */
@@ -124,7 +131,7 @@ internal class SubtitleAutoSync(
         val first = reads == 0
         val start = maxOf(0.0, if (first) at - 15.0 else at)
         val length = if (first) FIRST_WINDOW_S else WINDOW_S
-        if (windows.any { abs(it.start - start) < WINDOW_S / 2 }) return
+        if (windows.any { abs(it.start - start) < 20.0 }) return
         val heap0 = Debug.getNativeHeapAllocatedSize()
         val cpu0 = Debug.threadCpuTimeNanos()
         val t0 = SystemClock.elapsedRealtime()
@@ -139,7 +146,7 @@ internal class SubtitleAutoSync(
         if (stopped) return
         if (mask == null) return say("Audio read failed: ${SpeechReader.info().substringAfter("error ").take(60)}")
         val cpuFit0 = Debug.threadCpuTimeNanos()
-        windows += Window(start, mask, scoresOf(start, mask))
+        windows += Window(start, mask, scoresOf(start, mask)).also { Log.i(TAG, "Read alone: z ${String.format(java.util.Locale.ROOT, "%.1f", it.ownZ)}" + if (it.ownZ < MIN_READ_Z) ", no usable talk: left out" else "") }
         // Only the last reads count: subtitles made for another cut are off by different amounts scene by scene.
         while (windows.size > RECENT_READS) windows.removeAt(0)
         reads++
@@ -184,7 +191,10 @@ internal class SubtitleAutoSync(
     private fun delayAt(p: Double, r: Double, b: Double) = p - (p - b) / r
 
     private fun fit(p: Double) {
-        val scores = Array(RATIOS.size) { i -> DoubleArray(SHIFTS) { j -> windows.sumOf { it.scores[i][j] } } }
+        // Reads without usable talk (titles, music, silence) only add noise to the sum: left out (the last read
+        // stands in when none has talk). On real audio this halved the wait after a quiet stretch.
+        val used = windows.filter { it.ownZ >= MIN_READ_Z }.ifEmpty { listOf(windows.last()) }
+        val scores = Array(RATIOS.size) { i -> DoubleArray(SHIFTS) { j -> used.sumOf { it.scores[i][j] } } }
         var n = 0
         var mean = 0.0
         var m2 = 0.0
@@ -212,7 +222,7 @@ internal class SubtitleAutoSync(
         }
         val z = (best - mean) / sd
         val margin = (best - rival) / sd
-        val lines = cueStarts.count { t -> val v = r * t + b; windows.any { v >= it.start && v < it.start + it.length } }
+        val lines = cueStarts.count { t -> val v = r * t + b; used.any { v >= it.start && v < it.start + it.length } }
         // Sure: a clear winner, or the same delay here (within 0.3 s) won the last fits, 3 of them before the first
         // lock, 2 to follow a change after it.
         recent += Pick(r, b, z, margin)
@@ -364,7 +374,8 @@ internal class SubtitleAutoSync(
         private const val READ_LIMIT_MS = 45_000
         private const val MAX_SHIFT_S = 60.0
         private val SHIFTS = (2 * MAX_SHIFT_S / BIN_S).roundToInt() + 1
-        private const val UNSURE_EVERY_MS = 45_000L
+        private const val UNSURE_EVERY_MS = 30_000L
+        private const val MIN_READ_Z = 2.0
         private const val FIRST_WINDOW_S = 120.0
         private const val LIKELY_Z = 3.0
         private const val LIKELY_MARGIN = 0.4
