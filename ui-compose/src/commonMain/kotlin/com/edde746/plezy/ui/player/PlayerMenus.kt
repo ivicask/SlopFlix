@@ -160,6 +160,8 @@ internal fun PlayerMenuSheet(
     val tabs = menu == PlayerMenu.CONTENT_STRIP && state.chapters.isNotEmpty() && state.queue.isNotEmpty()
     // A page shows a back button beside its title on every device, as the library sheets' pages do; Back does the same.
     val pageHeader = menu.back != null
+    // The subtitles' size and position: a small bar at the top, nothing dimmed, so the subtitles show as they change.
+    val compact = menu == PlayerMenu.SUBTITLE_LOOK
     val headerStyle = if (LocalWindowLayout.current.formFactor == FormFactor.TV) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge
     // A page's header line is as tall as a menu's title, so its title and list start where the menu's did.
     val titleLine = with(LocalDensity.current) { headerStyle.lineHeight.toDp() }
@@ -177,18 +179,20 @@ internal fun PlayerMenuSheet(
             }
             .onKeyEvent(onKey),
         // The room's session sheet heads its pages itself.
-        title = if (pageHeader || tabs || menu == PlayerMenu.WATCH_TOGETHER) null else title,
+        title = if (pageHeader || tabs || menu == PlayerMenu.WATCH_TOGETHER || compact) null else title,
         visible = visible,
         initialFocus = initial,
         probe = "player.menu",
         onBack = { onCommand(if (menu.back != null) PlayerCommand.Back else PlayerCommand.CloseMenu) },
         label = if (tabs) state.menuTitle(if (queueTab.value) PlayerMenu.QUEUE else PlayerMenu.CHAPTERS) else title,
         header = when {
+            compact -> null
             tabs -> ({ StripTabs(queueTab) })
             pageHeader -> ({ PageHeader(title, headerStyle, onCommand, Modifier.height(titleLine)) })
             else -> null
         },
         dockInLandscape = menu.docksInLandscape,
+        compact = compact,
     ) {
         CompositionLocalProvider(LocalMovedBarButtons provides moved, LocalPictureInPictureHost provides pip, LocalPictureInPictureFailed provides pipFailed) {
             // The sheet focuses the menu it opens with; one that follows in it takes focus here, in the sheet's composition.
@@ -1029,19 +1033,23 @@ private fun SubtitleLookControl(initial: FocusRequester) {
     val look by com.edde746.plezy.settings.WebRemoteInfo.subtitleLook.collectAsState()
     val (size, position) = look
     fun set(newSize: Int, newPosition: Int) = com.edde746.plezy.settings.WebRemoteInfo.setSubtitleLook?.invoke(newSize, newPosition)
-    val reach = LocalPlezyDimens.current.focusReach
-    Column(Modifier.fillMaxWidth().padding(vertical = reach + 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Size", style = MaterialTheme.typography.labelLarge)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.focusRequester(initial).focusGroup()) {
-            RepeatButton(PlezyIcons.Remove, "Smaller", enabled = size > 10, probe = "player.look.smaller", onStep = { set(size - 2, position) }, onRepeat = { set(size - 4, position) })
-            Text("$size", style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), textAlign = TextAlign.Center, modifier = Modifier.width(96.dp))
-            RepeatButton(PlezyIcons.Add, "Larger", enabled = size < 80, probe = "player.look.larger", onStep = { set(size + 2, position) }, onRepeat = { set(size + 4, position) })
+    // One row: Size − 42 +   Position ↑ 104% ↓   Reset, each value under its label.
+    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Size", style = MaterialTheme.typography.labelMedium, color = PlezyColors.OnVideoMuted)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.focusRequester(initial).focusGroup()) {
+                RepeatButton(PlezyIcons.Remove, "Smaller", enabled = size > 10, probe = "player.look.smaller", onStep = { set(size - 2, position) }, onRepeat = { set(size - 4, position) })
+                Text("$size", style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), textAlign = TextAlign.Center, modifier = Modifier.width(56.dp))
+                RepeatButton(PlezyIcons.Add, "Larger", enabled = size < 80, probe = "player.look.larger", onStep = { set(size + 2, position) }, onRepeat = { set(size + 4, position) })
+            }
         }
-        Text("Position", style = MaterialTheme.typography.labelLarge)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.focusGroup()) {
-            RepeatButton(PlezyIcons.KeyboardArrowUp, "Higher", enabled = position > 0, probe = "player.look.up", onStep = { set(size, position - 2) }, onRepeat = { set(size, position - 4) })
-            Text("$position%", style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), textAlign = TextAlign.Center, modifier = Modifier.width(96.dp))
-            RepeatButton(PlezyIcons.KeyboardArrowDown, "Lower", enabled = position < 150, probe = "player.look.down", onStep = { set(size, position + 2) }, onRepeat = { set(size, position + 4) })
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Position", style = MaterialTheme.typography.labelMedium, color = PlezyColors.OnVideoMuted)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.focusGroup()) {
+                RepeatButton(PlezyIcons.KeyboardArrowUp, "Higher", enabled = position > 0, probe = "player.look.up", onStep = { set(size, position - 2) }, onRepeat = { set(size, position - 4) })
+                Text("$position%", style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), textAlign = TextAlign.Center, modifier = Modifier.width(72.dp))
+                RepeatButton(PlezyIcons.KeyboardArrowDown, "Lower", enabled = position < 150, probe = "player.look.down", onStep = { set(size, position + 2) }, onRepeat = { set(size, position + 4) })
+            }
         }
         PlezyButton(T.player.menu.reset, onClick = { set(38, 100) }, modifier = Modifier.layoutProbe("player.look.reset"), style = ButtonStyle.TEXT, enabled = size != 38 || position != 100)
     }

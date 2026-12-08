@@ -736,6 +736,7 @@ class PlaybackSession(
             return reported.copy(eof = false, buffering = true)
         }
         if (playing.context.usesLocalMedia || transition != null) return reported
+        if (reported.screenLost) recoverPaused = true
         val intercepted = eofRecovery.interceptEof(
             EofReport(
                 positionMillis = millis(itemSeconds(reported.positionSeconds, file)),
@@ -1519,9 +1520,14 @@ class PlaybackSession(
      * The recovery's reload of a dying stream at [atSeconds], with nothing shown ([SpuriousEofRecovery]): it plays on
      * only if the viewer was playing before the stream died and no room owns the start.
      */
+    /** The stream to recover stopped because the app left the screen: it reopens paused ([EngineState.screenLost]). */
+    private var recoverPaused = false
+
     private suspend fun recover(atSeconds: Double): ReloadOutcome {
         val target = current?.target ?: return ReloadOutcome.REJECTED
-        val play = file?.viewerPlaying ?: target.autoStart
+        // Back from the box's Home: reopened paused, the viewer presses play.
+        val play = !recoverPaused && (file?.viewerPlaying ?: target.autoStart)
+        recoverPaused = false
         return reload(target.copy(startPosition = atSeconds.seconds, autoStart = play && request?.roomStart != true && !roomOwnsStart()), "stream recovery", showError = false).await()
     }
 

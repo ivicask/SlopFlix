@@ -524,11 +524,13 @@ internal class Diagnostics(private val context: Context, private val describe: (
     }
 
     private fun captureLogcat(json: JSONObject) {
-        // Nova has no frame counters: its frame log stands in for them while it plays.
-        if (!novaDebugOn && com.edde746.plezy.nova.NovaPlayerEngine.current != null) {
+        // Nova has no frame counters: its frame log (a line per frame, heavy) stands in for them, only while Debug
+        // logging is on or a recording runs; off again after.
+        val wantNovaDebug = recording || com.edde746.plezy.log.Log.minLevel == com.edde746.plezy.log.Log.Level.DEBUG
+        if (wantNovaDebug != novaDebugOn && com.edde746.plezy.nova.NovaPlayerEngine.current != null) {
             try {
-                com.archos.medialib.LibAvos.avsh("dbgs 1")
-                novaDebugOn = true
+                com.archos.medialib.LibAvos.avsh(if (wantNovaDebug) "dbgs 1" else "dbgs 0")
+                novaDebugOn = wantNovaDebug
             } catch (_: Throwable) {}
         }
         val fps = com.edde746.plezy.nova.NovaPlayerEngine.current?.diagProperties()?.get("container-fps")?.toDoubleOrNull()

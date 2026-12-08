@@ -139,6 +139,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
 
         private const val TAG = "NovaPlayerEngine"
         private const val POLL_MS = 250L
+        private const val DEATH_REPORT_DELAY_MS = 800L
 
         /** The engine of the playback on screen, for the web remote. */
         @Volatile @JvmStatic var current: NovaPlayerEngine? = null
@@ -173,25 +174,34 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         listener?.onState(state)
     }
 
+    // load() runs on the caller's thread and publish() on the engine's: one at a time, so a change computed from the
+    // state before a load can't write it back over the load (its file then never opened: back from the box's Home, the
+    // dead player's reports did that, and the reload and every retry stayed on the dead player).
+    private val stateLock = Any()
+
     private fun publish(change: (EngineState) -> EngineState) {
-        val next = change(state)
-        if (next == state) return
-        state = next
-        listener?.onState(next)
+        synchronized(stateLock) {
+            val next = change(state)
+            if (next == state) return
+            state = next
+            listener?.onState(next)
+        }
     }
 
-    override fun load(request: LoadRequest): Long {
+    override fun load(request: LoadRequest): Long = synchronized(stateLock) {
         val id = state.loadId + 1
         state = EngineState(loadId = id, volume = volume, muted = muted, speed = speed,
             subtitleDelaySeconds = subDelayMs / 1000.0, audioDelaySeconds = audioDelayMs / 1000.0, buffering = true)
         listener?.onState(state)
         handler.post { open(id, request) }
-        return id
+        id
     }
 
     private fun open(id: Long, request: LoadRequest) {
-        if (released || id != state.loadId) return
-        closePlayer()
+        if (released) return
+        if (id != state.loadId) { Log.w(TAG, "Open $id skipped: load ${state.loadId} came after it"); return }
+        // The player before may be dead (its calls refused): closing it must not stop this open.
+        try { closePlayer() } catch (t: Throwable) { Log.w(TAG, "Closing the player before failed: $t"); player = null; prepared = false }
         this.request = request
         prepared = false
         audioDirty = false
@@ -474,20 +484,31 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         if (prepared && film != null && film != autoSyncFilm) {
             autoSyncFilm = film
             restoredFor = null
-            if (want && autoSync == null && autoSyncKey == null && autoSyncFilmSeen) { switch.value = false; return }
+            if (want && autoSync == null && autoSyncKey == null && autoSyncFilmSeen) {
+                Log.i("AutoSync", "Another film: switch off until it's turned on for it (or remembered on)")
+                switch.value = false
+                return
+            }
             autoSyncFilmSeen = true
         }
-        val memKey = if (film != null && path != null) AutoSyncMemory.key(film, externalSources[File(path).name] ?: File(path).name) else null
+        // The subtitle by its contents: Plezy fetches it under a new random name each time the film opens.
+        val memKey = if (film != null && path != null) subtitleId(path)?.let { AutoSyncMemory.key(film, it) } else null
         if (memKey != null && restoredFor != memKey) {
             restoredFor = memKey
-            if (!want && AutoSyncMemory.isOn(context, memKey)) {
+            val remembered = AutoSyncMemory.isOn(context, memKey)
+            Log.i("AutoSync", "Memory for this film and subtitle (${memKey.take(8)}): ${if (remembered) "on" else "off or none"}, " +
+                "${AutoSyncMemory.points(context, memKey).size} delays; switch ${if (want) "on" else "off"}")
+            if (!want && remembered) {
                 Log.i("AutoSync", "On again: it was on for this film and subtitle")
                 switch.value = true
                 return
             }
         }
         // The viewer turned it off while it ran: remembered as off for this film and subtitle.
-        if (!want && autoSync != null) runningMemKey?.let { AutoSyncMemory.setOn(context, it, false) }
+        if (!want && autoSync != null) runningMemKey?.let {
+            Log.i("AutoSync", "Turned off by the viewer: remembered off for this film and subtitle (${it.take(8)})")
+            AutoSyncMemory.setOn(context, it, false)
+        }
         val key = if (want && prepared && url != null) "$url|$subtitleTrackIndex|$path|$audioTrackIndex" else null
         if (key == autoSyncKey) return
         stopAutoSync()
@@ -515,6 +536,14 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         sync.start()
     }
 
+    private val subtitleIds = HashMap<String, String>()
+
+    /** A subtitle file's identity for [AutoSyncMemory]: a hash of what it holds, the same whatever name it was fetched under. */
+    private fun subtitleId(path: String): String? = subtitleIds[path] ?: runCatching {
+        val digest = java.security.MessageDigest.getInstance("SHA-1").digest(File(path).readBytes())
+        "sub:" + digest.joinToString("") { "%02x".format(it) }
+    }.getOrNull()?.also { subtitleIds[path] = it }
+
     private fun stopAutoSync() {
         autoSync?.stop() ?: return
         autoSync = null
@@ -527,7 +556,13 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
 
     private fun setAutoDelay(ms: Int?) {
         autoDelayMs = ms
-        player?.takeIf { prepared }?.setSubtitleDelay(ms ?: subDelayMs)
+        // Never throws: closing a dead player stops auto-sync too, and a refusal here would end the open that closes it
+        // (back from the box's Home with auto-sync on, the new player then never opened).
+        try {
+            player?.takeIf { prepared }?.setSubtitleDelay(ms ?: subDelayMs)
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Subtitle delay not set: ${e.message}")
+        }
     }
 
     private var deathReported = false
@@ -541,14 +576,37 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
     private fun streamDied(where: String, always: Boolean) {
         if (!prepared || (deathReported && !always)) return
         deathReported = true
-        Log.w(TAG, "Nova's player stopped (seen by $where): reported as an interrupted stream at ${state.positionSeconds} s")
-        publish { s -> s.copy(eof = true, transportFault = true, buffering = false) }
+        Log.w(TAG, "Nova's player stopped (seen by $where) at ${state.positionSeconds} s")
+        // The surface going away is what stops it (the app leaving the screen); reopened without one, or onto the one
+        // being torn down, the new player dies too and the recovery runs out. A moment later the surface counts as
+        // gone if it is; the report then waits for the view's next surface.
+        handler.removeCallbacks(deathReport)
+        handler.postDelayed(deathReport, DEATH_REPORT_DELAY_MS)
+    }
+
+    private var deathPending = false
+    private val deathReport = Runnable { reportDeath() }
+
+    private fun reportDeath() {
+        if (!prepared || player == null) return
+        val lostScreen = deathPending
+        if (surface == null) {
+            if (!deathPending) Log.i(TAG, "Nova's player stopped without a screen: reopened once the screen is back")
+            deathPending = true
+            return
+        }
+        deathPending = false
+        Log.w(TAG, "Reported as an interrupted stream at ${state.positionSeconds} s")
+        publish { s -> s.copy(eof = true, transportFault = true, screenLost = lostScreen, buffering = false) }
     }
 
     private fun closePlayer() {
         deathReported = false
+        deathPending = false
+        handler.removeCallbacks(deathReport)
         stopAutoSync()
         subtitlePaths.clear()
+        subtitleIds.clear()
         handler.removeCallbacks(poller)
         val p = player ?: return
         player = null
@@ -989,6 +1047,8 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         handler.post {
             surface = s
             val p = player ?: return@post
+            // The player died while the screen was away: reopened now, where it was (not handed the new surface).
+            if (deathPending) return@post reportDeath()
             if (waitingForSurface) prepare(p) else p.setSurface(s)
         }
     }

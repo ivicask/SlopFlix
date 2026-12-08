@@ -547,7 +547,8 @@ private fun BoxScope.PlayerOverlays(
 
     // Over the error, above its black: Back and the title stay over it, with no scrim to dim its column.
     val overError = state.error != null
-    AnimatedVisibility(state.controlsVisible, Modifier.zIndex(if (overError) 1f else 0f), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+    // The controls step aside while the subtitles' size and position are adjusted: the subtitles show unhidden.
+    AnimatedVisibility(state.controlsVisible && state.menu != PlayerMenu.SUBTITLE_LOOK, Modifier.zIndex(if (overError) 1f else 0f), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
         Box(Modifier.fillMaxSize().then(underMenu)) {
             if (!overError) {
                 val titleBottom = topReach?.let { it.bottom + videoTop.toFloat() } ?: 0f

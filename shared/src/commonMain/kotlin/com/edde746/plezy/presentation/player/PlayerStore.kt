@@ -2902,9 +2902,12 @@ class PlayerStore(
         mutableTimeline.value = buildTimeline()
     }
 
-    /** Subtitles above the bottom controls while they show, back in place once they hide or the error takes them. */
+    /**
+     * Subtitles above the bottom controls while they show, back in place once they hide or the error takes them. Not
+     * while their size and position are adjusted: the controls step aside then, and the place set is the real one.
+     */
     private fun liftSubtitles() {
-        val lift = if (controlsVisible() && info.failure == null) controlsHeight else 0.0
+        val lift = if (controlsVisible() && info.failure == null && menu != PlayerMenu.SUBTITLE_LOOK) controlsHeight else 0.0
         if (lift == subtitleLift) return
         subtitleLift = lift
         engine.setSubtitleLift(lift)
