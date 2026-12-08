@@ -104,6 +104,14 @@ internal class ProductApp(
                 boot.graph.data.deviceSettings.set(settings.subtitlePosition, clampedPosition)
             }
         }
+        // A TV box's own defaults, once, for settings never set: larger Home row cards and a denser library grid,
+        // which read better from the couch. A choice made later (or before) stays.
+        if (platform.isTelevision) boot.graph.scope.launch {
+            val settings = com.edde746.plezy.settings.AppSettings
+            val store = boot.graph.data.deviceSettings
+            if (!store.isSet(settings.shelfCardScale)) store.set(settings.shelfCardScale, 120)
+            if (!store.isSet(settings.libraryDensity)) store.set(settings.libraryDensity, 2)
+        }
         // Diagnostic build: the Home row card size reaches the UI as it changes.
         boot.graph.scope.launch {
             boot.graph.data.deviceSettings.observe(com.edde746.plezy.settings.AppSettings.shelfCardScale)

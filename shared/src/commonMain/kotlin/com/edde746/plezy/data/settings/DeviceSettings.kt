@@ -203,6 +203,9 @@ class DeviceSettingsRepository internal constructor(private val db: Db) {
     suspend fun <T> value(setting: DeviceSetting<T>): T =
         setting.decodeSetting(db.read { deviceSettingQueries.selectByKey(setting.key).executeAsOneOrNull() })
 
+    /** Whether [setting] was ever stored (set by the viewer or a device default), not just its default. */
+    suspend fun isSet(setting: DeviceSetting<*>): Boolean = db.read { deviceSettingQueries.selectByKey(setting.key).executeAsOneOrNull() } != null
+
     /** [settings]' values, in their order, each its default while unset: one read of the database. */
     suspend fun values(settings: List<DeviceSetting<*>>): List<Any?> =
         settings.decode(db.read { deviceSettingQueries.selectByKeys(settings.map { it.key }).executeAsList() })

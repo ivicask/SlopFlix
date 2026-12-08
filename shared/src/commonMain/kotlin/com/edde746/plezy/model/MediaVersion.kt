@@ -10,6 +10,7 @@ import kotlin.math.roundToInt
 fun bitrateKbpsFromBps(bps: Long?): Int? = if (bps == null || bps <= 0) null else (bps / 1000.0).roundToInt()
 
 /** One version of an item: a Plex `Media`, a MediaBrowser `MediaSources` entry. */
+@kotlinx.serialization.Serializable
 data class MediaVersion(
     val id: String,
     val width: Int? = null,
@@ -97,6 +98,7 @@ data class MediaVersion(
 }
 
 /** One file of a version. Plex stacks a version over several; MediaBrowser always has one. */
+@kotlinx.serialization.Serializable
 data class MediaPart(
     val id: String,
     /** The backend-relative path that streams the file. */
@@ -120,6 +122,7 @@ data class MediaPart(
 enum class MediaStreamKind { VIDEO, AUDIO, SUBTITLE, IMAGE, DATA, LYRIC, UNKNOWN }
 
 /** A stream inside a part. */
+@kotlinx.serialization.Serializable
 data class MediaStream(
     val id: String,
     val kind: MediaStreamKind,
@@ -144,11 +147,13 @@ data class MediaStream(
 }
 
 /** A cast or crew credit. */
+@kotlinx.serialization.Serializable
 data class MediaRole(val id: String? = null, val tag: String, val role: String? = null, val thumbPath: String? = null) {
     companion object
 }
 
 /** An attributed score normalized to 0–10. */
+@kotlinx.serialization.Serializable
 data class MediaRatingSource(val source: String, val value: Double, val votes: Int? = null) {
     companion object {
         /** [value] on a 0–[scale] scale as 0–10; null when missing, NaN, not positive, past [scale], or without votes. */

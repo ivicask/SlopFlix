@@ -235,7 +235,10 @@ internal class SubtitleAutoSync(
             return ds.max() - ds.min() <= 0.3 && last.all { it.z >= minZ && it.margin >= minMargin }
         }
         val steady = if (!locked) agree(3, 3.0, 0.5) else agree(2, 2.5, 0.2)
-        val sure = lines >= MIN_LINES && ((z >= MIN_Z && margin >= MIN_MARGIN) || steady)
+        // After the first lock a strong fit (z ≥ 4, well ahead) is enough on its own to follow a step: it was waiting
+        // for z 5 while the delay stood 3.6 s off for minutes on a subtitle re-timed scene by scene.
+        val strong = locked && z >= FOLLOW_Z && margin >= MIN_MARGIN
+        val sure = lines >= MIN_LINES && ((z >= MIN_Z && margin >= MIN_MARGIN) || strong || steady)
         Log.d(TAG, "Fit at ${p.roundToInt()} s: ratio ${RATIO_NAMES[bestI]}, offset ${fmt(b)} s -> delay here ${fmt(delay)} s; " +
             "z ${String.format(java.util.Locale.ROOT, "%.1f", z)}, margin ${String.format(java.util.Locale.ROOT, "%.1f", margin)} (next best ${fmt(rivalDelay)} s), $lines lines heard; ${if (sure) (if (steady) "sure (steady)" else "sure") else "not sure"}")
         // Before the first lock, a clear enough best (z ≥ 2.5, ahead by 0.8) is shown at once as likely: tested on
@@ -299,7 +302,9 @@ internal class SubtitleAutoSync(
         val (ms, how) = when {
             fresh -> (delayAt(p, live!!.first, live.second) * 1000).roundToInt() to "live"
             near != null -> near.second to "remembered"
-            live != null -> (delayAt(p, live.first, live.second) * 1000).roundToInt() to "live"
+            // Far from where the fit was last sure: its delay there, held. A speed ratio carried on past the evidence
+            // drifted the delay the wrong way.
+            live != null -> (delayAt(lastSurePos ?: p, live.first, live.second) * 1000).roundToInt() to "live"
             else -> return
         }
         val last = applied
@@ -394,6 +399,7 @@ internal class SubtitleAutoSync(
         private const val STEER_MS = 2_000L
         private const val MIN_STEP_MS = 40
         private const val MIN_Z = 5.0
+        private const val FOLLOW_Z = 4.0
         private const val MIN_MARGIN = 1.5
         private const val MIN_LINES = 6
         private val RATIOS = doubleArrayOf(1.0, 25 / 23.976, 23.976 / 25, 25 / 24.0, 24 / 25.0, 24 / 23.976, 23.976 / 24)

@@ -11,7 +11,7 @@ import dev.whyoleg.cryptography.algorithms.SHA1
  * - An image is cached under [key], made from its URL with the server's token blanked ([UrlTokens]): no token is part
  *   of a memory or disk cache key, and an image keeps its entry when the token changes. The download still requests
  *   the URL with its token.
- * - The disk cache keeps at most [MAX_ENTRIES] images, none written more than [MAX_AGE_MILLIS] ago: as the app starts,
+ * - The disk cache keeps at most [MAX_ENTRIES] images, none unseen for more than [MAX_AGE_MILLIS] (an image shown from disk is marked as used, at most once a day): as the app starts,
  *   it deletes [evictions]. An image deleted for its age downloads again the next time it shows.
  * - At most [downloadConcurrency] images download at once; one that receives nothing for [STALL_TIMEOUT_MILLIS]
  *   (headers or body) is aborted, freeing its slot.

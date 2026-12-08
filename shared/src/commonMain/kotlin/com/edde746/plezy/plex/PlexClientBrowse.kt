@@ -521,7 +521,16 @@ internal suspend fun PlexClient.fetchContinueWatchingImpl(count: Int?): List<Med
         getWithFailover(hubKey ?: "/hubs", query, timeout = timeout, allowEndpointFailover = false)
     }
     val result = ArrayList<MediaItem>()
-    for (item in parseHubs(response, null, null, ::isVideoHubItem).flatMap { it.items }) {
+    val sent = parseHubs(response, null, null, ::isVideoHubItem).flatMap { it.items }
+    // Debug logging only: what the server sent for Continue Watching, in its order, before one row per show is kept.
+    Log.d(TAG) {
+        "Continue Watching from the server (${sent.size}, asked $count): " + sent.joinToString("; ") { item ->
+            val episode = if (item.kind == MediaKind.EPISODE) " S${item.parentIndex ?: "?"}E${item.index ?: "?"}" else ""
+            val progress = item.viewOffsetMs?.let { offset -> item.durationMs?.takeIf { it > 0 }?.let { " ${offset * 100 / it}%" } } ?: ""
+            "${item.grandparentTitle ?: item.title}$episode$progress"
+        }
+    }
+    for (item in sent) {
         val showKey = item.grandparentId
         if (item.kind == MediaKind.EPISODE && showKey != null) {
             val index = result.indexOfFirst { it.kind == MediaKind.EPISODE && it.grandparentId == showKey }

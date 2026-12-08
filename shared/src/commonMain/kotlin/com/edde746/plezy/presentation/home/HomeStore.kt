@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -86,13 +87,18 @@ class HomeStore(
     shortcutsSettled: Flow<Boolean>,
     private val selectLibrary: (globalKey: String) -> Unit,
     private val scope: CoroutineScope,
+    /** Emits as servers come online: cards drawn before their server's client existed (Home's snapshot) get artwork. */
+    clientsChanged: Flow<Any> = flowOf(Unit),
 ) {
-    private val data: Flow<DiscoverState> = discover.flatMapLatest { store ->
-        store.state.flatMapLatest { state ->
-            // Continue Watching's and the hubs' progress and watched marks follow the watch-state overlay between fetches.
-            watchState?.freshWatchState(state.onDeck + state.hubs.flatMap { it.items })?.map(state::withItems) ?: flowOf(state)
-        }
-    }
+    private val data: Flow<DiscoverState> = combine(
+        discover.flatMapLatest { store ->
+            store.state.flatMapLatest { state ->
+                // Continue Watching's and the hubs' progress and watched marks follow the watch-state overlay between fetches.
+                watchState?.freshWatchState(state.onDeck + state.hubs.flatMap { it.items })?.map(state::withItems) ?: flowOf(state)
+            }
+        },
+        clientsChanged.onStart { emit(Unit) },
+    ) { state, _ -> state }
     private val mutableMessage = MutableStateFlow<String?>(null)
     private val mutableRefreshing = MutableStateFlow(false)
 
