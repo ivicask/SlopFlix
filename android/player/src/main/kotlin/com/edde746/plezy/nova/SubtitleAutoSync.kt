@@ -234,7 +234,10 @@ internal class SubtitleAutoSync(
             if (likely) {
                 model = r to refine(r, b)
                 Log.i(TAG, "Likely: ${fmt(delay)} s, checking")
-            } else if (!locked) say("Not sure yet: ${fmt(delay)} s? (read $reads)")
+            } else if (!locked) {
+                // No number while unsure: a guess from a stretch without talk looks like a wrong delay.
+                say(if (lines < MIN_LINES) "Listening… (little talk here, $lines lines)" else "Listening… (not sure yet, read $reads)")
+            }
             return
         }
         locked = true
