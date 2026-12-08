@@ -45,7 +45,11 @@ internal class Response(
  */
 internal class HttpServer(private val handler: (Request) -> Response) {
     private var socket: ServerSocket? = null
-    private val workers = ThreadPoolExecutor(2, 8, 30, TimeUnit.SECONDS, LinkedBlockingQueue(32)) { Thread(it, "web-remote-http").apply { isDaemon = true } }
+    // All 8 threads serve at once: with a core of 2 the pool only grew once 32 requests queued, so two idle connections
+    // (a browser's speculative ones, or a phone waking the page with every poll at once) stalled the page until it
+    // timed out. Idle threads still end after 30 s.
+    private val workers = ThreadPoolExecutor(8, 8, 30, TimeUnit.SECONDS, LinkedBlockingQueue(32)) { Thread(it, "web-remote-http").apply { isDaemon = true } }
+        .apply { allowCoreThreadTimeOut(true) }
 
     /** Listens on the first free port of [ports]; returns it. */
     fun start(ports: IntRange): Int {
@@ -89,7 +93,8 @@ internal class HttpServer(private val handler: (Request) -> Response) {
     private fun serve(client: Socket) {
         try {
             client.use {
-                client.soTimeout = 15_000
+                // A request arrives at once; a connection opened and left silent is let go soon.
+                client.soTimeout = 5_000
                 val out = client.getOutputStream()
                 val response = try {
                     if (!isLocal(client.inetAddress)) {

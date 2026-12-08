@@ -267,7 +267,9 @@ let toastTimer;
 function toast(t,bad){const e=$('toast');e.textContent=t;e.style.background=bad?'#b71c1ccc':'#000c';e.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.style.display='none',3500)}
 async function api(path,body){
   const o=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
-  const r=await fetch(path,o);const text=await r.text();let j;try{j=JSON.parse(text)}catch(e){j={error:text}}
+  // A call the box doesn't answer in 10 s gives up, so a page waking from the background doesn't hang on dead requests.
+  const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),10000);o.signal=ac.signal;
+  let r,text;try{r=await fetch(path,o);text=await r.text()}catch(e){throw new Error(e.name==='AbortError'?'The box did not answer':"Can't reach the box")}finally{clearTimeout(tm)}let j;try{j=JSON.parse(text)}catch(e){j={error:text}}
   if(r.status===401&&path!=='/api/login'){askPassword();throw new Error('Password needed')}
   if(!r.ok)throw new Error(j.error||text||r.status);return j}
 // The device has a web remote password: one prompt over the page; right, the cookie it sets lets every call through.
@@ -547,6 +549,8 @@ async function novaSet(o){try{const r=await api('/api/nova',o);novaCfg=r.setting
 async function loadNova(){try{const r=await api('/api/nova');novaCfg=r.settings;novaRender(r.state)}catch(e){toast(e.message,true)}}
 
 pollStatus();pollSamples();pollLogs();browseShow();
+// Back from the background (phone screen on, tab shown again): refresh at once instead of waiting for the next polls.
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){pollStatus();pollPlayer();pollLook();pollUpd()}});
 setInterval(pollStatus,5000);setInterval(pollSamples,5000);setInterval(pollLogs,2500);setInterval(pollPlayer,1500);setInterval(pollLook,2500);applyTheme();setInterval(applyTheme,60000);setInterval(pollUpd,4000);pollUpd();
 </script>
 </body>

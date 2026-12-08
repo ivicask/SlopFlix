@@ -38,6 +38,7 @@ import com.edde746.plezy.playback.output.DecoderHold
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 /**
  * Plezy's video engine on Nova Video Player's native player (avos + its own FFmpeg, Apache 2.0): hardware decode
@@ -58,6 +59,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
                 super.dispatchMessage(msg)
             } catch (e: IllegalStateException) {
                 Log.w(TAG, "Nova refused a call: ${e.message}")
+                if (e.message?.contains("AVOS_ERR_CRITICAL") == true) streamDied("a refused call", always = true)
             }
         }
     }
@@ -115,6 +117,12 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
     companion object {
         /** Nova's subtitle override mode 1, "Force Custom" (sub_style.h): styled subtitles take the user's style. */
         private const val OVERRIDE_FORCE = 1
+
+        /** Plezy's default subtitle size (`subtitle_font_size`): picture subtitles at their fitted size. */
+        private const val DEFAULT_FONT_SIZE = 38f
+
+        /** Picture subtitles' fitted size that matches text letters at the same size: one ratio for typical discs. */
+        private const val PICTURE_TO_TEXT = 0.65f
 
         /** Called once, after the first engine loaded Nova's native libraries (the crash reporter re-reads them). */
         @Volatile var onNativeLoaded: (() -> Unit)? = null
@@ -435,11 +443,28 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Poll failed: $t")
+            if (t.message?.contains("AVOS_ERR_CRITICAL") == true) streamDied("the position poll", always = false)
         }
         handler.postDelayed(poller, POLL_MS)
     }
 
+    private var deathReported = false
+
+    /**
+     * Nova's player stopped for good (its stream closed with the surface when the app went to the background, as on
+     * the box): every call now answers AVOS_ERR_CRITICAL and nothing plays again. Reported as an interrupted stream,
+     * so the session reopens the film where it was (SpuriousEofRecovery), as for a dropped connection. Once from the
+     * poll; again on each refused call ([always]: the viewer pressing play).
+     */
+    private fun streamDied(where: String, always: Boolean) {
+        if (!prepared || (deathReported && !always)) return
+        deathReported = true
+        Log.w(TAG, "Nova's player stopped (seen by $where): reported as an interrupted stream at ${state.positionSeconds} s")
+        publish { s -> s.copy(eof = true, transportFault = true, buffering = false) }
+    }
+
     private fun closePlayer() {
+        deathReported = false
         handler.removeCallbacks(poller)
         val p = player ?: return
         player = null
@@ -520,6 +545,12 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
             e.setOutlineWidth(style.outlineSize.toFloat())
             // Fixed on screen: styled (ASS) subtitles take the user's style too (Nova's "Force Custom", its default).
             if (style.fixedOnScreen) e.setOverrideMode(OVERRIDE_FORCE)
+            // Picture subtitles (PGS/VobSub) follow the size too when fixed on screen. Their letters come with the
+            // image, and a Blu-ray's are about half again as tall as text at the same size, so they scale from
+            // [PICTURE_TO_TEXT] of their fitted size at the default (38); Nova takes 50–300 %.
+            val gfxScale = if (style.fixedOnScreen) (style.fontSize * 100f / DEFAULT_FONT_SIZE * PICTURE_TO_TEXT * scale).roundToInt() else 100
+            e.setGfxScale(gfxScale)
+            Log.i(TAG, "Subtitle style: size ${style.fontSize}, fixed ${style.fixedOnScreen}, position ${style.subPos}, picture size $gfxScale %")
             host?.subtitleFixedOnScreen = style.fixedOnScreen
             host?.subtitlePosition = style.subPos
             if (style.box) {
