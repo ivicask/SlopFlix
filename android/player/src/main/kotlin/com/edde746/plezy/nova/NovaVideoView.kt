@@ -48,10 +48,37 @@ class NovaVideoView(context: Context) : FrameLayout(context) {
             applySubtitlePlacement()
         }
 
-    /** Text subtitles move by a margin in pixels, image subtitles by a share of the free room; both clear the
-     * controls ([subtitleLift]). */
+    /** "Same size and place for every film" (`SubtitleStyle.fixedOnScreen`): see [applySubtitlePlacement]. */
+    var subtitleFixedOnScreen: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            applySubtitlePlacement()
+        }
+
+    /**
+     * Text subtitles move by a margin in pixels, image subtitles by a share of the free room; both clear the
+     * controls ([subtitleLift]).
+     *
+     * With [subtitleFixedOnScreen] (on a landscape screen) every kind sits at one place measured from the screen's bottom
+     * edge, not the picture's, so a wide film's black band doesn't move them: 100 % is mpv's default bottom margin above
+     * the edge, each point under 100 lifts by 1 % of the screen's height, and above 100 they go lower, down to the edge.
+     * Text (plain and styled, which Nova draws in the user's style) is anchored to the picture's bottom, so its offset
+     * subtracts the band under the picture; picture subtitles (PGS/VobSub) go to the canvas's bottom and the same
+     * distance is kept clear under them.
+     */
     private fun applySubtitlePlacement() {
         val e = engine?.subtitleEngine ?: return
+        if (subtitleFixedOnScreen && width > 0 && height > 0 && width >= height) {
+            val own = height * (FIXED_BOTTOM_MARGIN + (100 - subtitlePosition) / 100f)
+            val fromBottom = maxOf(own, (height * subtitleLift).toFloat(), 0f)
+            val band = if (videoRect.isEmpty) 0 else height - videoRect.bottom
+            e.setVerticalOffset(fromBottom - band)
+            e.setGfxPosition(-100)
+            e.setBottomInset(fromBottom.roundToInt())
+            Log.d("NovaVideoView", "Subtitle placement (fixed): position $subtitlePosition, ${fromBottom.roundToInt()} px above the screen's edge, band $band px")
+            return
+        }
         val inset = (height * subtitleLift).roundToInt()
         val box = if (videoRect.isEmpty) height else videoRect.height()
         val move = (100 - subtitlePosition) / 100f * box
@@ -172,5 +199,8 @@ class NovaVideoView(context: Context) : FrameLayout(context) {
     companion object {
         /** The frame pulse is off for now: the standalone Nova app played an hour on this box's video plane without it. */
         const val PULSE_ENABLED = false
+
+        /** mpv's default `sub-margin-y` (22 of 720): where fixed subtitles sit at 100 %, as a share of the screen's height. */
+        private const val FIXED_BOTTOM_MARGIN = 22f / 720f
     }
 }

@@ -113,6 +113,9 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
     }
 
     companion object {
+        /** Nova's subtitle override mode 1, "Force Custom" (sub_style.h): styled subtitles take the user's style. */
+        private const val OVERRIDE_FORCE = 1
+
         /** Called once, after the first engine loaded Nova's native libraries (the crash reporter re-reads them). */
         @Volatile var onNativeLoaded: (() -> Unit)? = null
         @Volatile private var nativeReported = false
@@ -492,6 +495,9 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
             parseColor(style.color)?.let { e.setTextColor(it) }
             parseColor(style.outlineColor)?.let { e.setOutlineColor(it) }
             e.setOutlineWidth(style.outlineSize.toFloat())
+            // Fixed on screen: styled (ASS) subtitles take the user's style too (Nova's "Force Custom", its default).
+            if (style.fixedOnScreen) e.setOverrideMode(OVERRIDE_FORCE)
+            host?.subtitleFixedOnScreen = style.fixedOnScreen
             host?.subtitlePosition = style.subPos
             if (style.box) {
                 e.setBackgroundMode(1)

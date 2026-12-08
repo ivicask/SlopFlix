@@ -23,7 +23,7 @@ internal class SubtitleStylingPage(
                 AppSettings.subtitleFontSize, AppSettings.subtitleTextColor, AppSettings.subtitlePosition,
                 AppSettings.subtitleBorderSize, AppSettings.subtitleBorderColor,
                 AppSettings.subtitleBackgroundOpacity, AppSettings.subtitleBackgroundColor,
-                AppSettings.novaSubScale, AppSettings.novaCodepage,
+                AppSettings.novaSubScale, AppSettings.novaCodepage, AppSettings.subtitleFixedOnScreen,
             ),
         )
     }
@@ -37,6 +37,11 @@ internal class SubtitleStylingPage(
             ),
             rows.color(TEXT_COLOR, AppSettings.subtitleTextColor, T.subtitlingStyling.textColor, SettingIcon.COLOR),
             rows.number(POSITION, AppSettings.subtitlePosition, T.subtitlingStyling.position, ::positionLabel, T.subtitlingStyling.position, "%", SettingIcon.POSITION),
+            rows.toggle(
+                FIXED_ON_SCREEN, AppSettings.subtitleFixedOnScreen, "Same size and place for every film",
+                "Text, styled (ASS) and picture (PGS) subtitles use your size and position, measured on the screen, whatever the film's shape",
+                SettingIcon.POSITION,
+            ),
             rows.choice(
                 "nova_codepage", AppSettings.novaCodepage, "Text subtitle encoding",
                 listOf(0 to "Central European (1250)", 1252 to "Western (1252)", 1251 to "Cyrillic (1251)", 1253 to "Greek (1253)")
@@ -66,6 +71,7 @@ internal class SubtitleStylingPage(
         const val FONT_SIZE = "subtitle_font_size"
         const val TEXT_COLOR = "subtitle_text_color"
         const val POSITION = "subtitle_position"
+        const val FIXED_ON_SCREEN = "subtitle_fixed_on_screen"
         const val BORDER_SIZE = "subtitle_border_size"
         const val BORDER_COLOR = "subtitle_border_color"
         const val BACKGROUND_OPACITY = "subtitle_background_opacity"
