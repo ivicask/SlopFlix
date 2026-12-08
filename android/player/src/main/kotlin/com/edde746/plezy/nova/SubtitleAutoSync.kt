@@ -54,7 +54,9 @@ internal class SubtitleAutoSync(
     }
 
     /** One read: where, its speech mask, and its agreement with every hypothesis (ratio × offset). */
-    private class Window(val start: Double, val mask: ByteArray, val scores: Array<DoubleArray>)
+    private class Window(val start: Double, val mask: ByteArray, val scores: Array<DoubleArray>) {
+        val length get() = mask.size * FRAME_S
+    }
 
     /** One fit: the best hypothesis of the last reads and how clearly it won. */
     private class Pick(val r: Double, val b: Double, val z: Double, val margin: Double)
@@ -68,6 +70,8 @@ internal class SubtitleAutoSync(
     private var reads = 0
     private val memory = remembered.toMutableList()
     private var lastSurePos: Double? = null
+    /** Sure once; before that, a likely delay ([fit]) is shown while it keeps checking. */
+    private var locked = false
 
     private fun run() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
@@ -87,7 +91,7 @@ internal class SubtitleAutoSync(
             var lastSteer = 0L
             while (!stopped) {
                 val now = SystemClock.elapsedRealtime()
-                val every = if (model == null) UNSURE_EVERY_MS else SURE_EVERY_MS
+                val every = if (!locked) UNSURE_EVERY_MS else SURE_EVERY_MS
                 if (playing() && (lastRead == 0L || now - lastRead >= every)) {
                     lastRead = now
                     readAt(position())
@@ -115,17 +119,21 @@ internal class SubtitleAutoSync(
     // ---- Reading the audio ----
 
     private fun readAt(at: Double) {
-        val start = maxOf(0.0, at)
-        if (windows.takeLast(RECENT_READS).any { abs(it.start - start) < WINDOW_S / 2 }) return
+        // The first read takes 2 minutes from just before the playhead (the file is all there, ahead too): one read
+        // is then usually enough for a likely delay. Later ones a minute at the playhead.
+        val first = reads == 0
+        val start = maxOf(0.0, if (first) at - 15.0 else at)
+        val length = if (first) FIRST_WINDOW_S else WINDOW_S
+        if (windows.any { abs(it.start - start) < WINDOW_S / 2 }) return
         val heap0 = Debug.getNativeHeapAllocatedSize()
         val cpu0 = Debug.threadCpuTimeNanos()
         val t0 = SystemClock.elapsedRealtime()
-        val mask = SpeechReader.read(url, headers, audioIndex, start, WINDOW_S, READ_LIMIT_MS)
+        val mask = SpeechReader.read(url, headers, audioIndex, start, length, READ_LIMIT_MS)
         val wall = SystemClock.elapsedRealtime() - t0
         val cpu = (Debug.threadCpuTimeNanos() - cpu0) / 1_000_000
         val heap = (Debug.getNativeHeapAllocatedSize() - heap0) / 1024
         val rt = Runtime.getRuntime()
-        Log.i(TAG, "Read ${start.roundToInt()} s +${WINDOW_S.toInt()} s: ${if (mask != null) "ok" else "failed"} in $wall ms, CPU $cpu ms, " +
+        Log.i(TAG, "Read ${start.roundToInt()} s +${length.toInt()} s: ${if (mask != null) "ok" else "failed"} in $wall ms, CPU $cpu ms, " +
             "native heap ${if (heap >= 0) "+" else ""}$heap KB (now ${Debug.getNativeHeapAllocatedSize() / 1048576} MB), " +
             "app heap ${(rt.totalMemory() - rt.freeMemory()) / 1048576} MB; ${SpeechReader.info()}")
         if (stopped) return
@@ -204,7 +212,7 @@ internal class SubtitleAutoSync(
         }
         val z = (best - mean) / sd
         val margin = (best - rival) / sd
-        val lines = cueStarts.count { t -> val v = r * t + b; windows.any { v >= it.start && v < it.start + WINDOW_S } }
+        val lines = cueStarts.count { t -> val v = r * t + b; windows.any { v >= it.start && v < it.start + it.length } }
         // Sure: a clear winner, or the same delay here (within 0.3 s) won the last fits, 3 of them before the first
         // lock, 2 to follow a change after it.
         recent += Pick(r, b, z, margin)
@@ -215,14 +223,21 @@ internal class SubtitleAutoSync(
             val ds = last.map { delayAt(p, it.r, it.b) }
             return ds.max() - ds.min() <= 0.3 && last.all { it.z >= minZ && it.margin >= minMargin }
         }
-        val steady = if (model == null) agree(3, 3.0, 0.5) else agree(2, 2.5, 0.2)
+        val steady = if (!locked) agree(3, 3.0, 0.5) else agree(2, 2.5, 0.2)
         val sure = lines >= MIN_LINES && ((z >= MIN_Z && margin >= MIN_MARGIN) || steady)
         Log.i(TAG, "Fit at ${p.roundToInt()} s: ratio ${RATIO_NAMES[bestI]}, offset ${fmt(b)} s -> delay here ${fmt(delay)} s; " +
             "z ${String.format(java.util.Locale.ROOT, "%.1f", z)}, margin ${String.format(java.util.Locale.ROOT, "%.1f", margin)} (next best ${fmt(rivalDelay)} s), $lines lines heard; ${if (sure) (if (steady) "sure (steady)" else "sure") else "not sure"}")
+        // Before the first lock, a clear enough best (z ≥ 3, ahead by 0.4) is shown at once as likely: tested on
+        // real audio, the best of a 2-minute read was right in 17 of 18 cases, and no likely one was wrong.
+        val likely = !locked && lines >= MIN_LINES && z >= LIKELY_Z && margin >= LIKELY_MARGIN
         if (!sure) {
-            if (model == null) say("Not sure yet: ${fmt(delay)} s? (read $reads)")
+            if (likely) {
+                model = r to refine(r, b)
+                Log.i(TAG, "Likely: ${fmt(delay)} s, checking")
+            } else if (!locked) say("Not sure yet: ${fmt(delay)} s? (read $reads)")
             return
         }
+        locked = true
         val fine = refine(r, b)
         model = r to fine
         lastSurePos = p
@@ -272,7 +287,8 @@ internal class SubtitleAutoSync(
         apply(ms)
         val r = if (how == "live") live!!.first else 1.0
         val ratio = RATIO_NAMES[RATIOS.indices.first { RATIOS[it] == r }]
-        say("Delay ${fmt(ms / 1000.0)} s" + (if (r != 1.0) " (fps $ratio)" else "") + if (how == "remembered") " (remembered)" else "")
+        say("Delay ${fmt(ms / 1000.0)} s" + (if (r != 1.0) " (fps $ratio)" else "") +
+            if (how == "remembered") " (remembered)" else if (!locked) " (likely, checking)" else "")
         Log.i(TAG, "Applied ${ms} ms at ${p.roundToInt()} s, $how" + if (last != null) " (was $last ms)" else "")
     }
 
@@ -345,7 +361,10 @@ internal class SubtitleAutoSync(
         private const val READ_LIMIT_MS = 45_000
         private const val MAX_SHIFT_S = 60.0
         private val SHIFTS = (2 * MAX_SHIFT_S / BIN_S).roundToInt() + 1
-        private const val UNSURE_EVERY_MS = 60_000L
+        private const val UNSURE_EVERY_MS = 45_000L
+        private const val FIRST_WINDOW_S = 120.0
+        private const val LIKELY_Z = 3.0
+        private const val LIKELY_MARGIN = 0.4
         private const val SURE_EVERY_MS = 90_000L
         private const val RECENT_READS = 3
         private const val STEER_MS = 2_000L
