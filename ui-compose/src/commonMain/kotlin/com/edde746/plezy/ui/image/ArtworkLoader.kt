@@ -17,7 +17,12 @@ import coil3.network.ktor3.asNetworkClient
 import coil3.request.ImageRequest
 import coil3.request.Options
 import coil3.request.SuccessResult
-import coil3.request.crossfade
+import coil3.decode.DataSource
+import coil3.request.ImageResult
+import coil3.request.transitionFactory
+import coil3.transition.CrossfadeTransition
+import coil3.transition.Transition
+import coil3.transition.TransitionTarget
 import coil3.request.transformations
 import coil3.transform.Transformation
 import com.edde746.plezy.crash.MemoryPressure
@@ -67,7 +72,7 @@ import okio.Path.Companion.toOkioPath
  * [ArtworkCache.key], without its token ([openArtworkDiskCache]); Coil's disk cache names the entry's files by that
  * key's SHA-256. Only a successful response is cached, and a cached failure is asked for again. Artwork is asked for at
  * the size Coil measures ([SizedArtworkMapper]); images decode through the platform's [addDecoders], with a short
- * crossfade. The mapping, keys and memory cache lookups run off the main thread; each image's memory cache key is kept
+ * crossfade for downloads only ([DownloadedOnlyCrossfade]). The mapping, keys and memory cache lookups run off the main thread; each image's memory cache key is kept
  * for the request asking for it again ([LoadedImageKeys]).
  */
 // NetworkFetcher.Factory's constructor names Coil's cache strategy, which is marked experimental.
@@ -83,6 +88,7 @@ internal fun artworkImageLoader(
         networkClient = { LimitedNetworkClient(http.asNetworkClient(), ArtworkCache.downloadConcurrency(reduced)) },
         cacheStrategy = { SuccessOnlyCacheStrategy },
     )
+    var disk: DiskCache? = null
     return ImageLoader.Builder(context)
         .components {
             add(SizedArtworkMapper)
@@ -93,8 +99,10 @@ internal fun artworkImageLoader(
         .memoryCache {
             CountedMemoryCache(MemoryCache.Builder().maxSizeBytes(memory.bytes).build(), memory.images).also { ImageMemory.cache = it }
         }
-        .diskCache { openArtworkDiskCache(directory) }
-        .crossfade(true)
+        .diskCache { openArtworkDiskCache(directory).also { disk = it } }
+        // A short fade for artwork that just downloaded; artwork already on the device shows at once (it flashed in
+        // with the fade each time Home opened).
+        .transitionFactory(DownloadedOnlyCrossfade)
         .interceptorCoroutineContext(Dispatchers.Default)
         .apply { if (reduced) decoderCoroutineContext(reducedDecoding) }
         .tierBitmaps(reduced)
@@ -102,11 +110,43 @@ internal fun artworkImageLoader(
             object : EventListener() {
                 override fun onSuccess(request: ImageRequest, result: SuccessResult) {
                     result.memoryCacheKey?.let { LoadedImageKeys.put(request.data, request.transformations, it) }
+                    val key = result.diskCacheKey
+                    if (result.dataSource == DataSource.DISK && key != null) disk?.let { markUsed(it, key) }
                 }
             },
         )
         .build()
 }
+
+/** A crossfade only for artwork from the network ([CrossfadeTransition]); from memory or disk it shows at once. */
+private object DownloadedOnlyCrossfade : Transition.Factory {
+    private val fade = CrossfadeTransition.Factory()
+
+    override fun create(target: TransitionTarget, result: ImageResult): Transition =
+        if (result is SuccessResult && result.dataSource == DataSource.NETWORK) fade.create(target, result)
+        else Transition.Factory.NONE.create(target, result)
+}
+
+private val usedMarks by lazy { Executors.newSingleThreadExecutor { Thread(it, "artwork-used").apply { isDaemon = true } } }
+
+/**
+ * Artwork shown from the disk cache: its file's time is set to now (at most once a day), so [sweepArtworkCache]'s
+ * 14 days count from the last time it was shown, not from its download. Artwork seen every day is never fetched again.
+ */
+private fun markUsed(cache: DiskCache, key: String) {
+    usedMarks.execute {
+        try {
+            cache.openSnapshot(key)?.use { snapshot ->
+                val file = File(snapshot.data.toString())
+                val now = System.currentTimeMillis()
+                if (now - file.lastModified() > USED_MARK_EVERY_MS) file.setLastModified(now)
+            }
+        } catch (_: Exception) {
+        }
+    }
+}
+
+private const val USED_MARK_EVERY_MS = 24L * 60 * 60 * 1000
 
 /**
  * The reduced tier's decoding: two images at a time on threads at Android's background priority, so a weak box's

@@ -45,6 +45,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -131,6 +136,7 @@ class DiscoverStore(
     private val watchState: WatchStateStore? = null,
     private val timeSource: TimeSource = TimeSource.Monotonic,
     pacing: DiscoverPacing = DiscoverPacing(),
+    private val snapshots: HomeSnapshots? = null,
 ) {
     private val scope = parentScope.childScope()
     private val mutableState = MutableStateFlow(DiscoverState())
@@ -178,7 +184,19 @@ class DiscoverStore(
         timeSource = timeSource,
     )
 
+    private var snapshotSave: Job? = null
+
     init {
+        // What Home last showed, at once while the servers are asked: the fetched rows replace it.
+        if (snapshots != null) scope.launch {
+            val mark = TimeSource.Monotonic.markNow()
+            val snapshot = withContext(Dispatchers.IO) { snapshots.read(profileId) } ?: return@launch
+            if (closed || onDeck.isNotEmpty() || hubs.isNotEmpty()) return@launch
+            replaceOnDeck(snapshot.onDeck, snapshot.hasMore)
+            replaceHubs(snapshot.hubs)
+            publish()
+            Log.i(TAG) { "Home from its snapshot: ${snapshot.onDeck.size} continue watching, ${snapshot.hubs.size} rows in ${mark.elapsedNow().inWholeMilliseconds} ms" }
+        }
         scope.launch(start = CoroutineStart.UNDISPATCHED) { onlineServerChanges.collect { syncToOnlineServers(it) } }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             hiddenLibraries.state.map { it.hiddenLibraryKeys }.distinctUntilChanged().drop(1).collect { onHiddenLibrariesChanged(it) }
@@ -770,6 +788,19 @@ class DiscoverStore(
     private fun publish() {
         if (closed) return
         mutableState.value = DiscoverState(onDeck, hasMore, hubs, onDeckLoad, hubsLoad, error)
+        saveSnapshot()
+    }
+
+    /** Home as fetched, kept for the next start ([HomeSnapshots]): a few seconds after it settles, once. */
+    private fun saveSnapshot() {
+        val store = snapshots ?: return
+        if (onDeckLoad != DiscoverLoad.LOADED || hubsLoad != DiscoverLoad.LOADED || (onDeck.isEmpty() && hubs.isEmpty())) return
+        val snapshot = HomeSnapshot(onDeck, hasMore, hubs)
+        snapshotSave?.cancel()
+        snapshotSave = scope.launch {
+            delay(3.seconds)
+            withContext(Dispatchers.IO) { store.write(profileId, snapshot) }
+        }
     }
 
     private fun syncShelf(items: List<MediaItem>) {

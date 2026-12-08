@@ -20,6 +20,7 @@ data class MediaLibrary(
 }
 
 /** A row of items: a home or library hub, a synthetic row of a MediaBrowser server. */
+@kotlinx.serialization.Serializable
 data class MediaHub(
     val id: String,
     val title: String,

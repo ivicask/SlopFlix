@@ -20,6 +20,7 @@ enum class CardShape { POSTER, WIDE, SQUARE }
  * Times are epoch seconds ([lastViewedAt], [addedAt], [updatedAt]); durations and offsets milliseconds. [raw] keeps
  * the backend's own JSON object for the few readers that need a field the model doesn't carry.
  */
+@kotlinx.serialization.Serializable
 data class MediaItem(
     val id: String,
     val backend: BackendKind,

@@ -1005,6 +1005,8 @@ class AppSession(
     }.stateIn(scope, SharingStarted.Eagerly, CardOptions())
 
     private val useGlobalHubs = setting(AppSettings.useGlobalHubs)
+    // Before the first Home store: it reads its snapshot at once.
+    private val homeSnapshots = com.edde746.plezy.presentation.home.HomeSnapshots(graph.filesDirectory)
     private val mutableDiscover = MutableStateFlow(newDiscover(profiles.active.value?.id))
 
     /** Home's data for the active profile: a new store for each profile, the last one closed. */
@@ -1253,6 +1255,7 @@ class AppSession(
                 // As the sidebar's library rows.
                 selectLibrary = ::pickLibrary,
                 scope = scope,
+                clientsChanged = servers.store.onlineServersChanges,
             )
         }, { })
     }
@@ -1319,6 +1322,7 @@ class AppSession(
         isRefreshBlocked = { Route.Player in navigator.stacks.value },
         parentScope = scope,
         watchState = servers.watchState,
+        snapshots = homeSnapshots,
     )
 
     /** Where the sign-in, profile and connection screens lead, and the PIN they ask for ([Onboarding.pin]). */
