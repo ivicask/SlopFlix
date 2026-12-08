@@ -33,6 +33,15 @@ in both the official Plex app and Plezy. SlopFlix started as a diagnostics build
 and a web page to collect them (now the [web remote](#the-web-remote)), and grew into its own app when the
 [Nova Video Player](https://github.com/nova-video-player/aos-AVP) engine replaced mpv.
 
+### Plex or Jellyfin stuttering on your Android TV box?
+
+If you searched for something like *"Plex stutters after 20 minutes"*, *"video stutters but audio keeps playing"*,
+*"Homatics Box 4K Plex stutter"* or *"Jellyfin choppy playback on Android TV"*: that is the problem SlopFlix was made
+for. It plays through Nova's engine instead of ExoPlayer or mpv, with hardware decoding first, the TV's refresh rate
+matched to the film, adjustable read-ahead for the network, and the engine's own dropped-frame counters in the
+[web remote](#the-web-remote) so you can see what your box is doing. It is free and open source: install the APK
+next to your current app and compare on the same film.
+
 ## Built for speed
 
 SlopFlix is Plezy cut down to what an Android phone or TV box needs, with a faster player inside.
@@ -112,6 +121,10 @@ built into the app:
 - **External subtitles** picked up next to the video, with live subtitle size and position (even below the picture).
   Size and position are remembered: set them once, from the player or the web remote, and every film, episode and
   subtitle file after that uses them.
+- **Subtitle auto-sync (experimental)**: subtitles that are early, late or drifting? Turn on Auto-sync in the
+  subtitle menu (or the web remote): SlopFlix listens to the film's audio, works out how far an external subtitle
+  file (SRT, ASS, VTT) is off and shifts it to the speech, keeps checking as the film plays, and remembers it per
+  film and subtitle. Light on CPU and memory; it needs people talking to work.
 - **Subtitles that stay put**: one switch (on by default) keeps every subtitle type, plain text, styled ASS/SSA
   and Blu-ray/DVD picture subtitles (PGS/VobSub), at the size and place you set, measured on the screen. A wide
   film's black bars, a 4:3 episode or a file's own styling no longer make them jump, shrink or grow.
