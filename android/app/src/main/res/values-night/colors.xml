@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The dark launch colour when the device is in dark mode. -->
+    <color name="splash_background">#FF0E0F12</color>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The alternate app icon "oled" (the launcher alias .appicon.oled, AndroidManifest.xml). -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@drawable/ic_launcher_oled_background" />
+  <foreground android:drawable="@drawable/ic_launcher_oled_foreground" />
+  <monochrome android:drawable="@drawable/ic_launcher_oled_monochrome" />
+</adaptive-icon>

@@ -1,0 +1,187 @@
+<h1><img src="docs/icon.png" alt="" height="32" align="center" /> SlopFlix</h1>
+
+**A fast Plex, Jellyfin and Emby player for Android phones and Android TV boxes**, built on the
+[Nova Video Player](https://github.com/nova-video-player/aos-AVP) engine, with a remote control and settings panel you
+open in any browser.
+
+<p>
+  <a href="#download"><b>Download</b></a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#what-slopflix-adds">What's new</a> ·
+  <a href="#slopflix-vs-plezy">SlopFlix vs Plezy</a> ·
+  <a href="#support">Support</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/home.jpg" alt="Home" width="200" />
+  <img src="docs/screenshots/library.jpg" alt="Library" width="200" />
+  <img src="docs/screenshots/settings.jpg" alt="Settings" width="200" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/player.jpg" alt="Player" width="620" />
+</p>
+
+> SlopFlix is an independent fork of [Plezy](https://github.com/edde746/plezy) by edde746. It is **not** made,
+> endorsed or supported by the Plezy project or by Nova Video Player, so please don't report SlopFlix problems to them.
+
+## Download
+
+Get the newest APK from the [**latest release**](https://github.com/ivicask/SlopFlix/releases/latest):
+
+| Device | File |
+| --- | --- |
+| Phones and tablets (most made since 2017) | [`SlopFlix-arm64-v8a.apk`](https://github.com/ivicask/SlopFlix/releases/latest/download/SlopFlix-arm64-v8a.apk) |
+| Android TV boxes and sticks, older phones | [`SlopFlix-armeabi-v7a.apk`](https://github.com/ivicask/SlopFlix/releases/latest/download/SlopFlix-armeabi-v7a.apk) |
+
+Not sure which one? `armeabi-v7a` runs on every ARM device; `arm64-v8a` is a little faster where it fits.
+Needs Android 7.1 or newer.
+
+**Updates are built in.** SlopFlix checks the latest release here when it opens and offers the new version
+(also under Settings → Advanced → Check for Updates). Android asks you to confirm each install; nothing installs
+silently.
+
+## What SlopFlix is
+
+SlopFlix started from Plezy, a modern multi-platform client for Plex, Jellyfin and Emby, and keeps everything that makes
+it good on Android:
+
+- **Your libraries, all servers at once**: Plex, Jellyfin and Emby side by side, with cross-server search, Continue
+  Watching, Next Up, collections, playlists, folders and an A–Z jump bar.
+- **Explore and requests**: watchlists and trending rows from Trakt, MyAnimeList, Simkl, MDBList and Seerr, with
+  requests straight from the app.
+- **Music**: artists, albums, gapless queue, synced lyrics, background playback and a mini-player.
+- **Live TV and DVR**: channels, guide, favourites and recordings.
+- **Downloads**: movies, shows and music for offline viewing, with sync rules.
+- **Watch Together**: share a six-letter code and watch in sync with friends, each from their own server, over the
+  free public [Open Watch Party](https://openwatch.party) relays (Europe, North America, Asia) or your own.
+- **Profiles**: Plex Home users and managed profiles, each with its own settings.
+
+On top of that, SlopFlix replaces the player, adds a browser control panel and tunes the app for TV boxes.
+
+## What SlopFlix adds
+
+### A new player: Nova
+
+Plezy plays video with mpv. SlopFlix plays everything through **Nova's avos engine**, the one inside Nova Video Player,
+built into the app:
+
+- **Hardware decoding first** (MediaCodec), with FFmpeg software decoding as a fallback; choose per device.
+- **HDR and Dolby Vision** on the TV's video plane, with a Dolby Vision mode switch.
+- **Audio passthrough done properly**: Dolby Digital, DD+ (including Atmos inside E-AC3), TrueHD and DTS to your
+  receiver or soundbar, with Nova's own IEC encapsulation, the system's, or a re-encode to AC3 for older receivers.
+- **Audio controls**: maximum PCM channels, downmix to stereo, audio decoder and output choice, and a dynamic audio
+  delay that follows the output's latency to keep lips in sync.
+- **Match the TV's refresh rate** to the film, with play-start tuning: how long to wait for the TV, opening the stream
+  while it switches, and keeping the rate between episodes so binge-watching doesn't blink the screen.
+- **Network tuning**: how far ahead to read, and plain http for local Plex links (faster on weak boxes).
+- **External subtitles** picked up next to the video, with live subtitle size and position (even below the picture).
+
+### The web remote
+
+Turn on **Web Remote** (Settings → Advanced) and open the address it shows from any phone or computer at home:
+
+- **Browse and play** your libraries, search, and pick what plays on the TV.
+- **Control playback**: seek, chapters, next and previous episode, audio and subtitle tracks, subtitle search.
+- **Every setting** of the app, laid out like the app, so you never have to type with a TV remote again.
+- **Remote keys** for the whole app, the logs, and the engine's own diagnostics (dropped frames, frame rate, A/V sync,
+  buffer).
+- **Optional password**, start at boot, and protection against websites on your network talking to it.
+
+<p align="center">
+  <img src="docs/screenshots/web-player.jpg" alt="Web remote: player" width="300" />
+  <img src="docs/screenshots/web-playback-settings.jpg" alt="Web remote: playback settings" width="300" />
+  <img src="docs/screenshots/web-playback-settings-2.jpg" alt="Web remote: more settings" width="300" />
+</p>
+
+### Made for the couch
+
+- **TV-friendly settings**: numbers change with − and + on the remote instead of a keyboard.
+- **Picture quality on cards**: an optional faint "4K HDR" or "1080p DV" line on movies and episodes.
+- **Home row card size**, library density, an OLED theme and a switch for the blurred Home backdrop (off: true black).
+- **Title pages** show the time left, Start over and what's up next.
+- **Lighter on small boxes**: artwork memory is freed while a film plays, startup code is precompiled (Baseline
+  Profile), and the APK is smaller (no crash-report or Play Store billing libraries).
+- **Built-in updater** from this page's releases.
+
+### Accounts and privacy
+
+- **Its own tracker registrations**: Trakt, Simkl and MDBList sign in with a short code on the service's site;
+  MyAnimeList signs in inside the app (no third-party relay server).
+- **No crash-report service, no analytics, no Play Store billing**: the app talks only to your servers and the
+  services you connect.
+
+## SlopFlix vs Plezy
+
+| | Plezy | SlopFlix |
+| --- | --- | --- |
+| Platforms | Android, iOS, macOS, Windows, Linux | **Android phones and TV boxes** |
+| Video engine | mpv | **Nova (avos)**, hardware first |
+| Passthrough | On/off | **Nova IEC, system or AC3 re-encode**, extra codecs, Atmos in E-AC3 |
+| Refresh-rate matching | On/off | **On/off plus wait, open-during-switch and keep-rate tuning** |
+| Dolby Vision | Profile conversion (mpv) | **Dolby Vision mode** on the video plane |
+| Audio sync | Manual offset | Manual offset plus **dynamic delay** from the output |
+| Browser control | No | **Web remote**: browse, play, all settings, logs, diagnostics |
+| Number settings on a TV | Keyboard fields | **Remote steppers** |
+| Quality line on cards | No | **Optional** (4K HDR, 1080p DV…) |
+| Home card size | Fixed | **Adjustable** |
+| Updates | App stores / GitHub | **Built-in updater** from GitHub releases |
+| Crash reports, billing | Sentry, Play Billing | **None** |
+| MyAnimeList sign-in | Through Plezy's relay server | **Inside the app** |
+| Shaders, ambient lighting | Yes (mpv) | No (not available in Nova) |
+| Discord Rich Presence | Desktop | No |
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/home.jpg" alt="Home" width="220" />
+  <img src="docs/screenshots/library.jpg" alt="Library grid with A–Z jump" width="220" />
+  <img src="docs/screenshots/appearance.jpg" alt="Appearance settings" width="220" />
+  <img src="docs/screenshots/advanced.jpg" alt="Advanced settings: web remote" width="220" />
+</p>
+
+## Trackers and Watch Together
+
+The Trakt, Simkl, MDBList and MyAnimeList registrations are built into the release APKs: open Settings → Services
+and connect. AniList needs a relay server and isn't offered.
+
+Watch Together uses the public Open Watch Party relays by default. To run your own, host the
+[Open Watch Party relay](https://openwatch.party) and enter its address under Settings → Advanced → Watch Together Relay.
+
+## Support
+
+SlopFlix is free and always will be. If it's useful to you, you can buy the developer a coffee:
+[**PayPal**](https://paypal.me/SlopFlix) or [**Ko-fi**](https://ko-fi.com/slopflix).
+Donations go to SlopFlix only, not to the Plezy or Nova projects; to support them, see their own pages.
+
+Found a bug? [Open an issue](https://github.com/ivicask/SlopFlix/issues) with your device, Android version and,
+if you can, the log from Settings → Advanced → View Logs.
+
+## Building
+
+Requirements: JDK 17 and the Android SDK.
+
+```
+./gradlew :app-android:assembleRelease
+```
+
+The APKs land in `android/app/build/outputs/apk/release/`, one per ABI. Without a signing key
+(`android/app/key.properties`), release builds are signed with the debug key and can't update an installed release.
+
+Tracker registrations come from Gradle properties (for example `plezy.trackers.traktClientId` in
+`~/.gradle/gradle.properties`) or environment variables; see `shared/build.gradle.kts`. A build without them leaves
+those services out.
+
+## Licence and credits
+
+SlopFlix is free software under the [GNU General Public License v3.0](LICENSE), as Plezy is. This repository is the
+complete corresponding source for the released APKs.
+
+- [Plezy](https://github.com/edde746/plezy) by edde746: the app this is a fork of. "Plezy" and its logo are the Plezy
+  project's; see [TRADEMARKS.md](TRADEMARKS.md) for its trademark policy, which this fork follows.
+- [Nova Video Player](https://github.com/nova-video-player/aos-AVP) (Apache-2.0): the avos engine and its Java glue,
+  under `android/player`.
+- [FFmpeg](https://ffmpeg.org) (LGPL-2.1), dav1d, Opus and libmysofa: linked by the Nova engine.
+- [Open Watch Party](https://openwatch.party): Watch Together's protocol and public relays.
+
+The licence texts of everything the app ships are in [`licenses/`](licenses/) and in the app under
+Settings → About → Licenses.

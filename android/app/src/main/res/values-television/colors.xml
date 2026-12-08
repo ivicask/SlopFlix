@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TVs launch black, the TV's default theme (OLED). The television qualifier outranks night, so a TV that reports
+         notnight (most do) doesn't launch light. -->
+    <color name="splash_background">#FF000000</color>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The release build is profileable by the shell (Android 10+): ART's profile of real use can be read off a device
+     (cmd package dump-profiles) and turned into the Baseline Profile (tools/profile/). It grants nothing else: no
+     debugger, no access to the app's data. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <profileable
+            android:shell="true"
+            tools:targetApi="29" />
+    </application>
+</manifest>

@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111418">
+<!-- Already dark: browsers that force a dark mode (Chrome's "Auto Dark Mode") leave a page that declares it alone. -->
+<meta name="color-scheme" content="dark">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<title>SlopFlix Web Remote</title>
+<style>
+:root{--bg:#0E0F12;--card:#15171C;--card2:rgba(255,255,255,.07);--line:rgba(255,255,255,.12);--text:#EDEDED;--dim:rgba(237,237,237,.7);--acc:#EDEDED;--onacc:#0E0F12;--bad:#ef5350;--ok:#66bb6a;--r:16px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{color-scheme:dark}
+/* With a mouse: the hand over everything that acts on a click, and a row or button lit under it. */
+button,a,select,label,.tap,.sw,.chip,[onclick],[onpointerdown]{cursor:pointer}
+button:disabled,.dis{cursor:default}
+#login{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:16px}#login form{width:100%;max-width:360px}
+@media (hover:hover){
+.row.tap:hover{background:var(--card2)}
+button.b:hover:not(:disabled),a.b:hover,.chip:hover,nav button:hover{filter:brightness(1.25)}
+}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+body{padding-bottom:72px}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;gap:10px}
+header h1{font-size:17px;margin:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rec{font-size:12px;padding:3px 8px;border-radius:10px;background:var(--card2);color:var(--dim)}
+#rec.on{background:var(--bad);color:#fff}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:5;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:0;color:var(--dim);padding:12px 2px;font-size:12px}
+nav button.on{color:var(--acc);font-weight:600}
+main{padding:12px;max-width:760px;margin:0 auto}
+section{display:none}section.on{display:block}
+.card{background:var(--card);border-radius:12px;margin:0 0 12px;overflow:hidden}
+.pad{padding:12px}
+h2{font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin:16px 4px 6px}
+.row{display:flex;align-items:center;gap:10px;padding:12px;border-top:1px solid var(--line);min-height:52px}
+.row:first-child{border-top:0}
+.row .t{flex:1;min-width:0}.row .t b{font-weight:500;display:block}
+.row .t small{color:var(--dim);display:block;white-space:pre-line;word-break:break-word}
+.row .v{color:var(--acc);max-width:45%;text-align:right;word-break:break-word}
+.row.dis{opacity:.45;pointer-events:none}.row.bad b{color:var(--bad)}
+.row.tap:active{background:var(--card2)}
+button.b,a.b{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:15px;text-decoration:none;display:inline-block}
+button.b:active{background:var(--line)}button.b.acc{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+button.b.red{background:var(--bad);border-color:var(--bad);color:#fff;font-weight:600}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+input[type=text],input[type=number],textarea,select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:15px;font-family:inherit}
+textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;min-height:260px}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.sw{width:46px;height:26px;border-radius:13px;background:var(--line);position:relative;flex:none}
+.sw:after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.15s}
+.sw.on{background:var(--acc)}.sw.on:after{left:23px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px}
+.stat{background:var(--card2);border-radius:10px;padding:8px 10px}.stat small{color:var(--dim);display:block;font-size:11px}
+.stat b{font-size:17px}.stat.warn b{color:var(--bad)}
+canvas{width:100%;height:70px;display:block}
+.ch{padding:8px 12px;border-top:1px solid var(--line)}.ch small{color:var(--dim)}
+#log{font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:55vh;overflow:auto;padding:10px}
+#log .W{color:#ffb74d}#log .E{color:var(--bad)}#log .D{color:var(--dim)}#log .M{color:#fff;background:#b71c1c}
+.pad3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:330px;margin:0 auto}
+.pad3 button{height:74px;font-size:24px;border-radius:16px}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#000c;color:#fff;padding:10px 16px;border-radius:20px;z-index:20;display:none;max-width:90%;text-align:center}
+#dlg{position:fixed;inset:0;background:#000a;z-index:15;display:none;align-items:flex-end;justify-content:center}
+#dlg .box{background:var(--card);width:100%;max-width:560px;max-height:85vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px}
+#dlg h3{margin:0 0 6px}#dlg p{color:var(--dim);margin:0 0 12px;white-space:pre-line}
+.opt{padding:12px 6px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center}
+.opt.sel{color:var(--acc)}.opt small{color:var(--dim);display:block}
+.err{color:var(--bad);margin:6px 0}
+.kv{display:grid;grid-template-columns:minmax(110px,40%) 1fr;gap:3px 10px;font-size:13px;margin:4px 0 10px}
+.kv span:nth-child(odd){color:var(--dim);word-break:break-word}.kv span:nth-child(even){word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace}
+.fi h3{font-size:14px;margin:14px 0 4px;color:var(--acc)}.fi h4{font-size:13px;margin:10px 0 2px}.fi .sub{border-left:2px solid var(--line);padding-left:10px;margin:6px 0}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+.chips::-webkit-scrollbar,.shelf::-webkit-scrollbar{display:none}
+.chip{flex:none;background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:18px;padding:7px 14px;font-size:14px}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#111;font-weight:600}
+.shelf{display:flex;gap:10px;overflow-x:auto;padding:0 2px 6px;scrollbar-width:none}
+.shelf .tile{flex:none;width:112px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:12px 10px}
+.tile{position:relative;min-width:0}
+.tile .img{position:relative;aspect-ratio:2/3;background:var(--card2);border-radius:8px;overflow:hidden}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.tile .bar{position:absolute;left:0;bottom:0;height:4px;background:var(--acc)}
+.tile .q{position:absolute;left:4px;bottom:4px;max-width:90%;background:rgba(0,0,0,.38);color:rgba(255,255,255,.92);font-size:10px;line-height:1;padding:2px 4px;border-radius:4px;white-space:nowrap;text-shadow:0 0 4px rgba(0,0,0,.9)}.tile .q.up{bottom:9px}
+.tile .seen{position:absolute;top:5px;right:5px;background:#000a;border-radius:50%;width:20px;height:20px;font-size:12px;line-height:20px;text-align:center;color:var(--ok)}
+.tile b{display:block;font-weight:500;font-size:13px;margin-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile small{display:block;color:var(--dim);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hero{display:flex;gap:12px}.hero .img{flex:none;width:118px;aspect-ratio:2/3;background:var(--card2);border-radius:8px;overflow:hidden}
+.hero img{width:100%;height:100%;object-fit:cover}
+.ep{display:flex;gap:10px;padding:10px 12px;border-top:1px solid var(--line);align-items:center}.ep:first-child{border-top:0}
+.cast .tile{width:84px}.cast .img{aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:26px;color:var(--dim)}
+.ep .img{flex:none;width:118px;aspect-ratio:16/9;background:var(--card2);border-radius:6px;overflow:hidden;position:relative}
+.ep img{width:100%;height:100%;object-fit:cover}.ep .t{flex:1;min-width:0}.ep .t b{font-weight:500;display:block}.ep .t small{color:var(--dim)}
+
+html,body{font:15px/1.45 "Inter","Roboto",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+body{padding-bottom:84px}
+header{background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:12px 16px}
+header h1{font-size:19px;font-weight:700;letter-spacing:-.01em}
+#rec{border-radius:999px;padding:4px 10px;font-weight:600}
+main{padding:14px 14px 0}
+.card{border-radius:var(--r);border:1px solid var(--line);margin-bottom:14px}
+h2{font-size:18px;font-weight:700;color:var(--text);text-transform:none;letter-spacing:-.01em;margin:22px 4px 10px}
+.row{padding:14px 16px}
+.row .t b{font-weight:600}
+.row .v{color:var(--dim);font-weight:500}
+.row.sel .v,.opt.sel{color:var(--text)}
+.row.tap:active,.ep:active,.tile:active .img{background:var(--card2)}
+button.b,a.b{border-radius:999px;padding:10px 18px;font-weight:600;background:var(--card2);border:1px solid var(--line);transition:transform .08s,background .15s}
+button.b:active,a.b:active{transform:scale(.97)}
+button.b.acc{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+button.b:disabled{opacity:.45}
+.chip{border-radius:999px;padding:8px 16px;font-weight:600;background:var(--card2);border:1px solid var(--line)}
+.chip.on{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+input[type=text],input[type=number],textarea,select{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--acc);outline-offset:1px}
+.sw{background:var(--card2);border:1px solid var(--line)}
+.sw.on{background:var(--acc);border-color:var(--acc)}.sw.on:after{background:var(--onacc)}
+.stat{background:var(--card2);border-radius:12px}
+.tile .img,.hero .img,.ep .img{border-radius:12px}
+.tile b{font-weight:600}
+#dlg .box{border-radius:24px 24px 0 0;border:1px solid var(--line)}
+#toast{border-radius:999px;background:var(--text);color:var(--bg);font-weight:600}
+nav{background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px 0;font-size:11.5px;font-weight:600;color:var(--dim)}
+nav button svg{width:22px;height:22px;fill:currentColor;padding:4px 16px;box-sizing:content-box;border-radius:999px;transition:background .15s}
+nav button.on{color:var(--text)}
+nav button.on svg{background:var(--card2)}
+.look{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.look .box{background:var(--card2);border-radius:14px;padding:12px;text-align:center}
+.look .box small{color:var(--dim);font-weight:600;display:block;margin-bottom:6px}
+.look .val{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;margin:4px 0}
+.look .arr{display:flex;flex-direction:column;align-items:center;gap:8px}
+.look .arr.h{flex-direction:row;justify-content:center}
+.look button.b{width:64px;height:52px;padding:0;font-size:24px;line-height:1}
+.look.sync{grid-template-columns:1fr}
+.look.sync button.b{width:auto;min-width:64px;padding:0 14px;font-size:20px}
+.stp{display:flex;align-items:center;gap:8px;flex-shrink:0}.stp .b{min-width:46px;min-height:42px;font-size:22px;padding:0;touch-action:manipulation;user-select:none}.stp .v{min-width:56px;text-align:center}
+</style>
+</head>
+<body>
+<header><h1 id="title">SlopFlix Web Remote</h1><button class="b acc" id="updChip" style="display:none;padding:4px 10px;font-size:13px" onclick="upd('install')">Update</button><span id="rec">not recording</span></header>
+<main>
+<section id="s-browse" class="on">
+  <div style="display:flex;gap:8px;margin-bottom:10px"><button class="b" id="bback" onclick="browseBack()" style="display:none">&#8592;</button><input type="text" id="bq" placeholder="Search movies and shows" enterkeyhint="search" onkeydown="if(event.key==='Enter'){this.blur();browseGo({v:'search',q:this.value})}"></div>
+  <div class="chips" id="bchips"></div>
+  <div id="browse"></div>
+</section>
+
+<section id="s-diag">
+  <div class="card pad">
+    <div class="btns">
+      <button class="b acc" id="recBtn" onclick="toggleRec()">Start recording</button>
+      <button class="b red" onclick="mark()">Stutter now!</button>
+      <a class="b" href="/api/bundle">Download all (.zip)</a>
+    </div>
+    <p style="color:var(--dim);margin:10px 0 0">Recording writes the log and a sample every 5 s to a file on the box (it survives a restart of the app and keeps going after one). It is limited: files roll over at 24 MB and the oldest are deleted past 96 MB, so it can stay on until the stutter shows. Press <b>Stutter now!</b> when you see it, then download.</p>
+  </div>
+  <div class="card">
+    <div class="row tap" onclick="toggleDebug()"><div class="t"><b>Debug logging</b><small>Detailed app and player log lines (more data, slightly more load)</small></div><div class="sw" id="dbg"></div></div>
+  </div>
+  <h2>App update</h2>
+  <div class="card pad">
+    <div id="updStatus" style="margin-bottom:8px">…</div>
+    <div class="btns" style="margin:8px 0"><button class="b acc" id="updInstall" onclick="upd('install')">Check &amp; update</button></div>
+    <div id="updReopen" style="display:none;color:var(--dim);font-size:13px;margin-bottom:8px">After an update the app can't reopen by itself yet. <button class="b" style="padding:4px 10px;font-size:13px" onclick="upd('allowReopen')">Allow reopening</button></div>
+    <details><summary style="color:var(--dim)">Update server address</summary><input type="text" id="updUrl" style="margin-top:8px" placeholder="Update server folder URL" inputmode="url"><div class="btns" style="margin-top:8px"><button class="b" onclick="upd('url')">Save address</button></div></details>
+  </div>
+  <h2>Now</h2>
+  <div class="card pad"><div class="grid" id="stats"></div><div id="fdk" style="color:var(--dim);font-size:13px;margin-top:10px"></div></div>
+  <h2>History (this session, 5 s samples)</h2>
+  <div class="card" id="charts"></div>
+  <h2>Recordings on the box</h2>
+  <div class="card" id="files"></div>
+  <div class="btns" style="margin-bottom:12px"><a class="b" href="/api/logcat">Download logcat</a><button class="b" onclick="clearFiles()">Delete old recordings</button></div>
+  <h2>Live log</h2>
+  <div class="card"><div class="pad btns"><select id="lvl" style="width:auto" onchange="renderLog()"><option value="">All levels</option><option value="I">Info and above</option><option value="W">Warnings and errors</option></select><input type="text" id="flt" placeholder="filter text" style="flex:1;width:auto" oninput="renderLog()"></div><div id="log"></div></div>
+  <h2>Device</h2>
+  <div class="card pad" id="device" style="white-space:pre-line;color:var(--dim);font-size:13px"></div>
+</section>
+
+<section id="s-player">
+  <div class="card pad" id="np">Nothing is playing.</div>
+  <div id="pctl" style="display:none">
+    <div class="card pad">
+      <input type="range" id="seek" min="0" max="1000" value="0" onchange="seekTo()">
+      <div style="display:flex;justify-content:space-between;color:var(--dim);font-size:13px"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+      <div class="btns" style="justify-content:center;margin-top:10px">
+        <button class="b" onclick="pc('seekBy',-30)">-30s</button><button class="b" onclick="pc('seekBy',-10)">-10s</button>
+        <button class="b acc" id="pp" onclick="pc('toggle')">Pause</button>
+        <button class="b" onclick="pc('seekBy',10)">+10s</button><button class="b" onclick="pc('seekBy',30)">+30s</button>
+      </div>
+      <div class="btns" style="justify-content:center;margin-top:10px">
+        <button class="b" onclick="pc('previousEpisode')">Prev episode</button><button class="b" onclick="pc('previousChapter')">Prev chapter</button>
+        <button class="b" onclick="pc('nextChapter')">Next chapter</button><button class="b" onclick="pc('nextEpisode')">Next episode</button>
+        <button class="b" onclick="pc('skipSegment')">Skip intro/credits</button><button class="b" id="pinfo" onclick="pc('info')">Playback info on TV</button>
+        <button class="b" onclick="key('back')">Stop (Back)</button>
+      </div>
+    </div>
+    <h2>Audio</h2><div class="card" id="aud"></div>
+    <h2>Subtitles</h2><div class="card" id="sub"></div>
+    <h2>Find subtitles online</h2>
+    <div class="card" id="ssearch"></div>
+    <h2>File info</h2>
+    <div class="card pad"><div class="btns"><button class="b acc" onclick="loadFileInfo()">Show full file info</button><button class="b" onclick="copyFileInfo()">Copy as text</button></div><div id="finfo" style="margin-top:10px"></div></div>
+    <h2>Speed and sync</h2>
+    <div class="card pad"><div class="btns">
+      <button class="b" onclick="pc('speed',0.75)">0.75x</button><button class="b" onclick="pc('speed',1)">1x</button><button class="b" onclick="pc('speed',1.25)">1.25x</button><button class="b" onclick="pc('speed',1.5)">1.5x</button>
+    </div>
+    <div class="look sync" style="margin-top:12px">
+      <div class="box"><small>Subtitle sync</small><div class="btns" style="justify-content:center;flex-wrap:nowrap"><button class="b" aria-label="Subtitles earlier" onclick="pc('subtitleDelay',-0.1)">&minus;0.1s</button><button class="b" id="subDly" onclick="resetDelay('subtitleDelay','subDelay')">0.0s</button><button class="b" aria-label="Subtitles later" onclick="pc('subtitleDelay',0.1)">+0.1s</button></div><small style="margin-top:6px">middle button resets to 0</small></div>
+      <div class="box"><small>Audio sync</small><div class="btns" style="justify-content:center;flex-wrap:nowrap"><button class="b" aria-label="Audio earlier" onclick="pc('audioDelay',-0.05)">&minus;50ms</button><button class="b" id="audDly" onclick="resetDelay('audioDelay','audioDelay')">0ms</button><button class="b" aria-label="Audio later" onclick="pc('audioDelay',0.05)">+50ms</button></div><small style="margin-top:6px">middle button resets to 0</small></div>
+    </div></div>
+  </div>
+  <h2>Subtitles: size and position</h2>
+  <div class="card pad">
+    <div class="look">
+      <div class="box"><small>Size</small><div class="arr h"><button class="b" aria-label="Smaller" onclick="look('sizeBy',-2)">&minus;</button></div><div class="val" id="lkSize">&ndash;</div><div class="arr h"><button class="b" aria-label="Larger" onclick="look('sizeBy',2)">+</button></div></div>
+      <div class="box"><small>Position</small><div class="arr"><button class="b" aria-label="Higher" onclick="look('positionBy',-2)">&#9650;</button></div><div class="val" id="lkPos">&ndash;</div><div class="arr"><button class="b" aria-label="Lower" onclick="look('positionBy',2)">&#9660;</button></div></div>
+    </div>
+    <div class="btns" style="justify-content:space-between;align-items:center;margin-top:12px"><small style="color:var(--dim)">Changes show on the TV at once, paused or playing.</small><button class="b" onclick="look('reset')">Reset</button></div>
+  </div>
+</section>
+
+<section id="s-remote">
+  <div class="card pad">
+    <div class="pad3">
+      <button class="b" onclick="key('back')">&#8617;</button><button class="b" onclick="key('up')">&#9650;</button><button class="b" onclick="key('menu')">&#9776;</button>
+      <button class="b" onclick="key('left')">&#9664;</button><button class="b acc" onclick="key('ok')">OK</button><button class="b" onclick="key('right')">&#9654;</button>
+      <button class="b" onclick="key('rewind')">&#9194;</button><button class="b" onclick="key('down')">&#9660;</button><button class="b" onclick="key('forward')">&#9193;</button>
+      <button class="b" onclick="key('previous')">&#9198;</button><button class="b" onclick="key('playpause')">&#9199;</button><button class="b" onclick="key('next')">&#9197;</button>
+    </div>
+  </div>
+  <div class="card pad">
+    <input type="text" id="typed" placeholder="Type into the focused field on the TV (search)">
+    <div class="btns" style="margin-top:8px"><button class="b acc" onclick="sendText()">Send text</button><button class="b" onclick="key('delete')">Backspace</button><button class="b" onclick="key('enter')">Enter</button><button class="b" onclick="key('search')">Search</button></div>
+  </div>
+  <p style="color:var(--dim);padding:0 4px">These keys go to SlopFlix exactly like the remote control's, so every screen of the app can be driven from here. The Home button and the volume belong to the box and can't be sent.</p>
+</section>
+
+<section id="s-settings">
+  <div class="btns" style="margin-bottom:10px"><button class="b" id="sback" onclick="settingsBack()" style="display:none">&#8592; Back</button><button class="b" onclick="loadSettings()">Refresh</button></div>
+  <div id="settings"></div>
+</section>
+
+<section id="s-engine">
+  <h2>Nova engine</h2>
+  <div class="card pad">
+    <div id="novaState" style="margin-top:10px;white-space:pre-line;font-size:14px"></div>
+  </div>
+  <h2>Nova options</h2>
+  <div class="card pad" id="novaOpts"></div>
+</section>
+</main>
+<nav>
+  <button data-s="browse" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>Browse</button><button data-s="player"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>Player</button><button data-s="remote"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 9H9c-.55 0-1 .45-1 1v12c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V10c0-.55-.45-1-1-1zm-3 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM7.05 6.05l1.41 1.41C9.37 6.56 10.62 6 12 6s2.63.56 3.54 1.46l1.41-1.41C15.68 4.78 13.93 4 12 4s-3.68.78-4.95 2.05zM12 0C8.96 0 6.21 1.23 4.22 3.22l1.41 1.41C7.26 3.01 9.51 2 12 2s4.74 1.01 6.36 2.64l1.41-1.41C17.79 1.23 15.04 0 12 0z"/></svg>Remote</button><button data-s="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg>Settings</button><button data-s="diag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/></svg>Logs</button><button data-s="engine"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 16.6 4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0 4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/></svg>Engine</button>
+</nav>
+<div id="toast"></div>
+<div id="dlg" onclick="if(event.target===this)closeDlg()"><div class="box" id="dlgBox"></div></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let toastTimer;
+function toast(t,bad){const e=$('toast');e.textContent=t;e.style.background=bad?'#b71c1ccc':'#000c';e.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.style.display='none',3500)}
+async function api(path,body){
+  const o=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+  const r=await fetch(path,o);const text=await r.text();let j;try{j=JSON.parse(text)}catch(e){j={error:text}}
+  if(r.status===401&&path!=='/api/login'){askPassword();throw new Error('Password needed')}
+  if(!r.ok)throw new Error(j.error||text||r.status);return j}
+// The device has a web remote password: one prompt over the page; right, the cookie it sets lets every call through.
+function askPassword(){if($('login'))return;const d=document.createElement('div');d.id='login';
+  d.innerHTML='<form class="card pad" onsubmit="return login(event)"><b style="font-size:17px">SlopFlix Web Remote</b><p style="color:var(--dim);margin:8px 0 12px">This device asks for its web remote password (set in the app: Settings, Advanced).</p><input type="password" id="loginPw" autocomplete="current-password" placeholder="Password" style="width:100%"><div id="loginErr" style="color:var(--bad);min-height:20px;margin:6px 0"></div><button class="b acc" style="width:100%">Open</button></form>';
+  document.body.appendChild(d);setTimeout(()=>$('loginPw').focus(),50)}
+async function login(e){e.preventDefault();$('loginErr').textContent='';
+  try{await api('/api/login',{password:$('loginPw').value});location.reload()}catch(x){$('loginErr').textContent=x.message;$('loginPw').select()}return false}
+function guard(p){return p.catch(e=>toast(e.message,true))}
+function fmtT(s){if(s==null||isNaN(s))return'-:--';s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')}
+
+// Tabs
+let tab='browse';
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.s;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id==='s-'+tab));
+  if(tab==='settings'&&!$('settings').innerHTML)loadSettings();if(tab==='engine')loadNova();if(tab==='player'){pollPlayer();pollLook()}if(tab==='diag')drawCharts();if(tab==='browse'&&!$('browse').innerHTML)browseShow()});
+
+// Diagnostics
+let status=null,samples=[],lastSample=0,logs=[],lastLog=0;
+async function pollStatus(){try{status=await api('/api/status');
+  $('rec').textContent=status.recording?'● recording':'not recording';$('rec').classList.toggle('on',status.recording);
+  $('recBtn').textContent=status.recording?'Stop recording':'Start recording';$('dbg').classList.toggle('on',status.debugLogging);
+  $('device').textContent=status.device;
+  $('files').innerHTML=status.files.length?status.files.map(f=>'<a class="row tap" style="color:inherit;text-decoration:none" href="/api/file?name='+encodeURIComponent(f.name)+'"><div class="t"><b>'+esc(f.name)+'</b><small>'+new Date(f.time).toLocaleString()+'</small></div><div class="v">'+(f.size/1048576).toFixed(1)+' MB</div></a>').join(''):'<div class="row"><div class="t"><small>No recordings yet. Press Start recording.</small></div></div>';
+  }catch(e){$('rec').textContent='offline';$('rec').classList.remove('on')}}
+async function pollSamples(){try{const n=await api('/api/samples?after='+lastSample);if(n.length){samples=samples.concat(n).slice(-2880);lastSample=n[n.length-1].t;renderStats();if(tab==='diag')drawCharts()}}catch(e){}}
+async function pollLogs(){if(tab!=='diag')return;try{const r=await api('/api/logs?after='+lastLog+'&limit=800');if(r.lines.length){logs=logs.concat(r.lines).slice(-3000);lastLog=r.lines[r.lines.length-1].seq;renderLog()}}catch(e){}}
+function toggleRec(){guard(api('/api/record',{on:!(status&&status.recording)}).then(()=>{toast(status&&status.recording?'Recording stopped':'Recording started');return pollStatus()}))}
+function toggleDebug(){guard(api('/api/debug',{on:!(status&&status.debugLogging)}).then(pollStatus))}
+function mark(){const t=prompt('What did you see? (optional)','stutter');if(t===null)return;guard(api('/api/mark',{text:'USER MARK: '+t}).then(()=>toast('Marked in the log')))}
+function clearFiles(){if(confirm('Delete the recordings on the box (except the one being recorded)?'))guard(api('/api/clear',{}).then(pollStatus))}
+const mp=(s,k)=>s&&s.player?s.player[k]:undefined;
+function renderStats(){const s=samples[samples.length-1];if(!s)return;
+  const fk=[...samples].reverse().find(x=>x.fdKinds);if(fk)$('fdk').textContent='Open files by kind: '+Object.keys(fk.fdKinds).map(k=>k+' '+fk.fdKinds[k]).join(', ');
+const m=s.player;
+  const cores=s.cores||1,appCpu=s.appCpuPct!==undefined?s.appCpuPct:Math.round(s.cpuPct/cores*10)/10;
+  const items=[];
+  if(s.sysTotalMb)items.push(['Box RAM in use',s.sysUsedMb+' / '+s.sysTotalMb+' MB',s.sysLowMem||s.sysUsedMb/s.sysTotalMb>0.85]);else items.push(['Box RAM free',s.sysFreeMb+' MB',s.sysLowMem]);
+  if(s.swapTotalMb)items.push(['Box swap in use',s.swapUsedMb+' / '+s.swapTotalMb+' MB',s.swapUsedMb/s.swapTotalMb>0.6]);
+  if(s.boxCpuPct!==undefined)items.push(['Box CPU in use',s.boxCpuPct+' %',s.boxCpuPct>85]);
+  items.push(['SlopFlix CPU',appCpu+' % of box',appCpu>70],['SlopFlix RAM',s.rssMb+' MB'],['\u2026 native part',s.nativeMb+' MB'],['\u2026 Java part',s.javaMb+' / '+s.javaMaxMb+' MB'],['Threads',s.threads],['Open files',s.fds],['UI stall max',s.mainDelayMs+' ms',s.mainDelayMs>300]);
+  if(s.memPressure!==undefined)items.push(['Memory pressure',s.memPressure+' %',s.memPressure>5]);
+  if(s.subErr!==undefined)items.push(['Subtitle layer errors',s.subErr+' (total '+s.subErrTotal+')',s.subErr>=3]);
+  if(s.thermal!==undefined)items.push(['Thermal status',['none','light','moderate','severe','critical','emergency','shutdown'][s.thermal]||s.thermal,s.thermal>1]);
+  if(s.temps){const t=Object.values(s.temps);items.push(['Max temp',Math.max.apply(null,t).toFixed(1)+' °C'])}
+  if(s.cpuMhz)items.push(['CPU MHz',Math.min.apply(null,s.cpuMhz)+'–'+Math.max.apply(null,s.cpuMhz)]);
+  if(m){items.push(['Dropped frames',m['frame-drop-count'],s['d:frame-drop-count']>0],['Audio underruns',m['audio-underruns']!==undefined?m['audio-underruns']:'-',s['d:audio-underruns']>0],
+    ['A/V sync',m.avsync!==undefined?(m.avsync*1000).toFixed(0)+' ms':'-',Math.abs(m.avsync||0)>0.1],['FPS shown / file',(m['estimated-vf-fps']||0).toFixed(2)+' / '+(m['container-fps']||0).toFixed(2),m.pause!=='yes'&&m['container-fps']&&m['estimated-vf-fps']<m['container-fps']*0.9],['Network buffer',(m['nova-buffer-percent']!==undefined?m['nova-buffer-percent']:'-')+' % full',m['paused-for-cache']==='yes'],['Decoder',m['hwdec-current']||'software'],['Output',(m['current-vo']||'-')+' / '+(m['current-ao']||'-')],['Video',(m['video-codec']||'').split(' ')[0]+' '+(m.width||'')+'x'+(m.height||'')])}
+  $('stats').innerHTML=items.map(i=>'<div class="stat'+(i[2]?' warn':'')+'"><small>'+esc(i[0])+'</small><b>'+esc(i[1]==null?'-':i[1])+'</b></div>').join('')}
+const CHARTS=[['Subtitle layer: compositor errors per 5 s (climbing = trouble)',s=>s.subErr,'#ff7043'],['Dropped frames per 5 s',s=>s.player?(s['d:frame-drop-count']||0):null,'#ef5350'],['Audio underruns per 5 s',s=>s.player&&s.player['audio-underruns']!==undefined?(s['d:audio-underruns']||0):null,'#ff8a65'],['FPS shown',s=>mp(s,'estimated-vf-fps'),'#9ccc65'],
+  ['Box RAM in use (MB)',s=>s.sysUsedMb,'#4db6ac'],['Box swap in use (MB)',s=>s.swapUsedMb,'#ab47bc'],['Box CPU in use (%)',s=>s.boxCpuPct,'#ffca28'],['SlopFlix CPU (% of the whole box, all cores = 100)',s=>s.appCpuPct!==undefined?s.appCpuPct:(s.cores?s.cpuPct/s.cores:null),'#ffa726'],['SlopFlix RAM (MB)',s=>s.rssMb,'#42a5f5'],['SlopFlix native memory (MB)',s=>s.nativeMb,'#7e57c2'],['Memory pressure (% of time stalled)',s=>s.memPressure,'#e53935'],
+  ['A/V sync (ms)',s=>s.player&&s.player.avsync!==undefined?s.player.avsync*1000:null,'#26c6da'],['Network buffer (%)',s=>mp(s,'nova-buffer-percent'),'#66bb6a'],
+  ['UI thread stall (ms)',s=>s.mainDelayMs,'#ec407a'],['Max temperature (°C)',s=>s.temps?Math.max.apply(null,Object.values(s.temps)):null,'#ff7043'],
+  ['Lowest CPU frequency (MHz)',s=>s.cpuMhz?Math.min.apply(null,s.cpuMhz):null,'#9ccc65'],['Threads',s=>s.threads,'#bdbdbd'],['Open files',s=>s.fds,'#8d6e63']];
+function drawCharts(){const host=$('charts');if(!samples.length){host.innerHTML='<div class="row"><div class="t"><small>Waiting for the first samples…</small></div></div>';return}
+  if(host.children.length!==CHARTS.length||!host.querySelector('canvas'))host.innerHTML=CHARTS.map((c,i)=>'<div class="ch"><small id="cl'+i+'"></small><canvas id="c'+i+'"></canvas></div>').join('');
+  CHARTS.forEach((c,i)=>{const vals=samples.map(c[1]);const real=vals.filter(v=>v!=null&&!isNaN(v));const row=$('c'+i).parentNode;if(!real.length){row.style.display='none';return}row.style.display='';
+    const cv=$('c'+i),w=cv.clientWidth,h=cv.clientHeight,d=window.devicePixelRatio||1;cv.width=w*d;cv.height=h*d;const g=cv.getContext('2d');g.scale(d,d);
+    let lo=Math.min.apply(null,real),hi=Math.max.apply(null,real);if(lo>0&&lo<hi*0.5)lo=0;if(hi===lo)hi=lo+1;
+    g.strokeStyle=c[2];g.lineWidth=1.5;g.beginPath();let pen=false;vals.forEach((v,k)=>{if(v==null||isNaN(v)){pen=false;return}const x=vals.length>1?k/(vals.length-1)*w:w,y=h-3-(v-lo)/(hi-lo)*(h-6);if(pen)g.lineTo(x,y);else g.moveTo(x,y);pen=true});g.stroke();
+    const mins=Math.round((samples[samples.length-1].t-samples[0].t)/60000);
+    $('cl'+i).textContent=c[0]+' — now '+(+real[real.length-1]).toFixed(1)+', min '+lo.toFixed(1)+', max '+hi.toFixed(1)+' (last '+mins+' min)'})}
+function renderLog(){const lvl=$('lvl').value,f=$('flt').value.toLowerCase(),box=$('log');const stick=box.scrollTop+box.clientHeight>=box.scrollHeight-30;
+  const keep=l=>(!lvl||(lvl==='I'?l.l!=='D':(l.l==='W'||l.l==='E')))&&(!f||(l.tag+' '+l.m).toLowerCase().indexOf(f)>=0);
+  box.innerHTML=logs.filter(keep).slice(-600).map(l=>'<div class="'+(l.tag==='MARK'?'M':l.l)+'">'+new Date(l.t).toLocaleTimeString()+' '+l.l+'/'+esc(l.tag)+': '+esc(l.m)+'</div>').join('');if(stick)box.scrollTop=box.scrollHeight}
+
+// Updates
+let updShown=false;
+function showUpd(u){$('updStatus').innerHTML='<b>Build '+u.rev+'</b> · '+esc(u.status)+(u.available&&u.available.notes?'<br><small style="color:var(--dim)">'+esc(u.available.notes)+'</small>':'');$('updInstall').textContent=u.busy?'Working…':(u.available?'Update to build '+u.available.rev+' ('+u.available.sizeMb+' MB)':'Check & update');$('updInstall').disabled=!!u.busy;$('updReopen').style.display=u.canReopen===false?'':'none';$('updChip').style.display=u.available?'':'none';$('updChip').textContent=u.busy?'Updating…':'Update to build '+u.available?.rev;if(!updShown){$('updUrl').value=u.url||'';updShown=true}}
+async function pollUpd(){try{showUpd(await api('/api/update'))}catch(e){}}
+function upd(action){guard(api('/api/update',{action:action,url:$('updUrl').value}).then(u=>{showUpd(u);if(action==='url')toast('Saved');if(action==='install')toast('Checking… if there is an update, confirm the install on the TV')}))}
+
+// Subtitle size and position, live
+function showLook(l){if(!l||l.size===undefined)return;$('lkSize').textContent=l.size;$('lkPos').textContent=l.position+'%'}
+let lookBusy=false,lookQueue=null;
+async function look(kind,step){const body=kind==='reset'?{size:38,position:98}:{[kind]:step};
+  if(lookBusy){lookQueue=body;return}lookBusy=true;
+  try{showLook(await api('/api/subtitlelook',body))}catch(e){toast(e.message,true)}
+  lookBusy=false;if(lookQueue){const q=lookQueue;lookQueue=null;try{showLook(await api('/api/subtitlelook',q))}catch(e){}}}
+async function pollLook(){if(tab!=='player')return;try{showLook(await api('/api/subtitlelook'))}catch(e){}}
+
+// The app's theme
+async function applyTheme(){try{const t=await api('/api/theme');if(!t.bg)return;const r=document.documentElement.style;
+  r.setProperty('--bg',t.bg);r.setProperty('--card',t.surface);r.setProperty('--line',t.outline);r.setProperty('--text',t.text);r.setProperty('--dim',t.muted);
+  r.setProperty('--acc',t.accent);r.setProperty('--onacc',t.onAccent);r.setProperty('--card2',t.dark?'rgba(255,255,255,.07)':'rgba(0,0,0,.05)');
+  const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t.bg}catch(e){}}
+
+// File info
+let fileInfoData=null;
+// The server's file info comes as the app's own text form, Name(key=value, list=[Name(...), ...]): read back into objects.
+function ktParse(s){let i=0;const idAt=p=>{const m=/^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(p));return m?m[0]:null};
+  const endsObj=r=>r===''||r[0]===')'||r[0]===']'||/^, [a-z][A-Za-z0-9_]*=/.test(r)||/^, [A-Z][A-Za-z0-9_]*\(/.test(r);
+  function val(ctx){
+    if(s[i]==='['){i++;const a=[];if(s[i]===']'){i++;return a}while(i<s.length){a.push(val('list'));if(s.startsWith(', ',i)){i+=2;continue}if(s[i]===']')i++;break}return a}
+    const id=idAt(i);if(id&&/^[A-Z]/.test(id)&&s[i+id.length]==='('){i+=id.length+1;const o={_type:id};if(s[i]===')'){i++;return o}
+      while(i<s.length){const k=idAt(i);if(!k||s[i+k.length]!=='=')break;i+=k.length+1;o[k]=val('obj');if(s.startsWith(', ',i)){i+=2;continue}if(s[i]===')')i++;break}return o}
+    let j=i,d=0;while(j<s.length){const c=s[j];if(c==='('){d++;j++;continue}if(c===')'&&d>0){d--;j++;continue}if(d===0){if(ctx==='list'){if(c===']'||s.startsWith(', ',j))break}else if(ctx==='obj'){if(c===')'&&endsObj(s.slice(j+1)))break;if(s.startsWith(', ',j)&&/^[a-z][A-Za-z0-9_]*=/.test(s.slice(j+2)))break}}j++}
+    const v=s.slice(i,j);i=j;return v==='null'?null:v}
+  try{return val('top')}catch(e){return s}}
+const nice=k=>String(k).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[-_\/]/g,' ').replace(/^./,c=>c.toUpperCase());
+const isScalar=v=>v===null||typeof v!=='object';
+function kvTable(o,skip){const rows=Object.keys(o).filter(k=>k!=='_type'&&!(skip||[]).includes(k)&&isScalar(o[k])&&o[k]!==null&&o[k]!==''&&o[k]!=='false'&&o[k]!==false);
+  return rows.length?'<div class="kv">'+rows.map(k=>'<span>'+esc(nice(k))+'</span><span>'+esc(o[k])+'</span>').join('')+'</div>':''}
+function treeHtml(o,title){if(isScalar(o))return esc(o);let h=title?'<h4>'+esc(title)+'</h4>':'';h+=kvTable(o);
+  for(const k of Object.keys(o)){const v=o[k];if(isScalar(v))continue;
+    if(Array.isArray(v)){if(!v.length)continue;if(v.every(isScalar)){h+='<div class="kv"><span>'+esc(nice(k))+'</span><span>'+esc(v.join(', '))+'</span></div>';continue}
+      v.forEach((x,n)=>{const t=x&&x._type==='MediaStreamDetails'?(x.kind||'Stream')+' '+(n+1)+': '+(x.displayTitle||x.extendedDisplayTitle||x.codec||''):(x&&x._type?x._type.replace(/^Media(File)?/,''):nice(k))+' '+(n+1);h+='<div class="sub">'+treeHtml(x,t)+'</div>'})}
+    else h+='<div class="sub">'+treeHtml(v,nice(k))+'</div>'}
+  return h}
+function trackTitle(t){return(t.type||'track').toUpperCase()+' #'+t.id+(t.selected?' \u2022 playing':'')+(t.lang?' \u00B7 '+t.lang:'')+(t.title?' \u00B7 '+t.title:'')}
+async function loadFileInfo(){const box=$('finfo');box.innerHTML='Loading\u2026';
+  try{const d=await api('/api/player/fileinfo');fileInfoData=d;if(!d.active){box.innerHTML='Nothing is playing.';return}
+    let h='<div class="fi">';const m=d.engine||{};
+    if(d.delivery)h+='<div class="kv"><span>Delivery</span><span>'+esc(d.delivery)+'</span></div>';
+    h+='<h3>Playing now (Nova)</h3>'+kvTable(m,['track-list','chapter-list','edition-list']);
+    for(const k of Object.keys(m))if(!isScalar(m[k])&&!Array.isArray(m[k]))h+='<div class="sub">'+treeHtml(m[k],nice(k))+'</div>';
+    const tracks=Array.isArray(m['track-list'])?m['track-list']:[];
+    if(tracks.length){h+='<h3>Tracks in the file ('+tracks.length+')</h3>';tracks.forEach(t=>{h+='<div class="sub">'+treeHtml(t,trackTitle(t))+'</div>'})}
+    const ch=Array.isArray(m['chapter-list'])?m['chapter-list']:[];if(ch.length)h+='<h3>Chapters ('+ch.length+')</h3><div class="kv">'+ch.map(c=>'<span>'+esc(fmtT(c.time))+'</span><span>'+esc(c.title||'')+'</span>').join('')+'</div>';
+    h+='<h3>On the server</h3>';
+    if(d.server){const parsed=ktParse(d.server);h+=typeof parsed==='object'?treeHtml(parsed):'<pre style="white-space:pre-wrap;font-size:12px">'+esc(d.server)+'</pre>'}
+    else h+='<div style="color:var(--dim)">'+esc(d.serverError||'The server gave no file details for this video.')+'</div>';
+    box.innerHTML=h+'</div>'}catch(e){box.innerHTML='<div class="err">'+esc(e.message)+'</div>'}}
+function copyFileInfo(){if(!fileInfoData){toast('Show the file info first');return}const t=JSON.stringify(fileInfoData,null,2);
+  (navigator.clipboard&&window.isSecureContext?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Copied'),()=>{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');toast('Copied')}catch(e){toast('Copy failed',true)}a.remove()})}
+
+// Player
+let player=null,seeking=false;
+function resetDelay(cmd,key){const v=player&&player[key];if(v)pc(cmd,-v)}
+function pc(cmd,value){guard(api('/api/player',{cmd:cmd,value:value===undefined?null:value}).then(()=>setTimeout(pollPlayer,300)))}
+function key(k){guard(api('/api/key',{key:k}))}
+function sendText(){const t=$('typed').value;if(t)guard(api('/api/text',{text:t}).then(()=>{$('typed').value=''}))}
+$('seek').oninput=()=>{seeking=true};
+function seekTo(){if(player&&player.dur)pc('seekTo',$('seek').value/1000*player.dur);seeking=false}
+function trackRows(list,cmd,off){let h=list.map(t=>'<div class="row tap'+(t.selected?' sel':'')+'" onclick="pc(\''+cmd+'\','+(t.id==null?'null':t.id)+')"><div class="t"><b>'+esc(t.label)+'</b>'+(t.detail?'<small>'+esc(t.detail)+'</small>':'')+'</div><div class="v">'+(t.selected?'✓':'')+'</div></div>').join('');return h||'<div class="row"><div class="t"><small>None</small></div></div>'}
+async function pollPlayer(){if(tab!=='player')return;try{player=await api('/api/player');}catch(e){return}
+  $('pctl').style.display=player.active?'':'none';
+  if(!player.active){$('np').textContent='Nothing is playing. Start something with the Remote tab.';return}
+  $('np').innerHTML='<b style="font-size:17px">'+esc(player.title)+'</b>'+(player.subtitle?'<br><span style="color:var(--dim)">'+esc(player.subtitle)+'</span>':'')+'<br><small style="color:var(--dim)">'+esc(player.status)+' · '+esc(player.speed)+'</small>';
+  $('pp').textContent=player.paused?'Play':'Pause';$('pinfo').textContent='Playback info on TV: '+(player.info?'ON':'off');$('pinfo').classList.toggle('acc',!!player.info);$('pos').textContent=fmtT(player.pos);$('dur').textContent=fmtT(player.dur);
+  if(!seeking&&player.dur)$('seek').value=Math.round(player.pos/player.dur*1000);
+  if(player.subDelay!==undefined)$('subDly').textContent=(player.subDelay>0?'+':'')+player.subDelay.toFixed(1)+'s';if(player.audioDelay!==undefined)$('audDly').textContent=(player.audioDelay>0?'+':'')+Math.round(player.audioDelay*1000)+'ms';$('aud').innerHTML=trackRows(player.audio,'audio');$('sub').innerHTML=trackRows(player.subs,'subtitle');renderSubSearch()}
+let ssDone=false;
+function renderSubSearch(){const s=player.subSearch,host=$('ssearch');
+  if(!s){host.innerHTML='<div class="row"><div class="t"><small>This server has no subtitle search for this video.</small></div></div>';return}
+  // The form is built once, so typing isn\'t wiped by the next poll; the results below it follow the player.
+  if(!$('ssTitle')){host.innerHTML='<div class="pad"><div style="display:flex;gap:8px"><select id="ssLang" style="width:auto;max-width:40%"></select><input type="text" id="ssTitle" placeholder="Title to search (blank: this video)" enterkeyhint="search" onkeydown="if(event.key===\'Enter\'){this.blur();subSearch()}"></div><div class="btns" style="margin-top:8px"><button class="b acc" onclick="subSearch()">Search subtitles</button></div></div><div id="ssRes"></div>';
+    $('ssLang').innerHTML=s.languages.map(l=>'<option value="'+esc(l.code)+'"'+(l.code===s.code?' selected':'')+'>'+esc(l.label)+'</option>').join('')||'<option value="'+esc(s.code)+'">'+esc(s.language)+'</option>';$('ssTitle').value=s.title||''}
+  let h='';if(s.searching)h+='<div class="row"><div class="t"><small>Searching\u2026</small></div></div>';
+  if(s.message)h+='<div class="row"><div class="t"><b>'+esc(s.message)+'</b></div></div>';
+  h+=s.results.map((r,i)=>'<div class="row tap'+(s.downloading?' dis':'')+'" onclick="subDownload('+i+')"><div class="t"><b style="word-break:break-all">'+esc(r.label)+'</b>'+(r.detail?'<small>'+esc(r.detail)+'</small>':'')+'</div><div class="v">'+(s.downloading===r.key?'\u2026':'\u2B07')+'</div></div>').join('');
+  if(!h&&ssDone)h='<div class="row"><div class="t"><small>No results yet.</small></div></div>';
+  $('ssRes').innerHTML=h}
+function subSearch(){ssDone=true;guard(api('/api/player',{cmd:'subtitleSearch',language:$('ssLang').value,title:$('ssTitle').value}).then(()=>setTimeout(pollPlayer,400)))}
+function subDownload(i){const r=player.subSearch.results[i];if(!r)return;guard(api('/api/player',{cmd:'subtitleDownload',value:r.key}).then(()=>{toast('Downloading; it switches on when the server has it');setTimeout(pollPlayer,400)}))}
+
+// Settings
+let stack=[{page:'HUB',arg:null}],pageData=null;
+const cur=()=>stack[stack.length-1];
+function q(){const c=cur();return'/api/settings?page='+c.page+(c.arg?'&arg='+encodeURIComponent(c.arg):'')}
+async function loadSettings(){try{showPage(await api(q()))}catch(e){$('settings').innerHTML='<div class="card pad err">'+esc(e.message)+'</div>'}}
+function settingsBack(){if(stack.length>1){stack.pop();loadSettings()}}
+async function act(type,id,value){const c=cur();try{const r=await api('/api/settings',{page:c.page,arg:c.arg,type:type,id:id,value:value===undefined?null:value});showPage(r);return r.error||null}catch(e){toast(e.message,true);return e.message}}
+function showPage(p){pageData=p;$('sback').style.display=stack.length>1?'':'none';$('title').textContent=tab==='settings'?p.title:'SlopFlix Web Remote';
+  let h='';if(p.header)h+='<p style="color:var(--dim);padding:0 4px">'+esc(p.header)+'</p>';
+  if(p.loading)h+='<div class="card pad">Loading…</div>';
+  if(p.empty)h+='<div class="card pad"><b>'+esc(p.empty.title)+'</b><br>'+esc(p.empty.body||'')+'</div>';
+  (p.groups||[]).forEach((g,gi)=>{if(g.header)h+='<h2>'+esc(g.header)+'</h2>';h+='<div class="card">'+g.rows.map((r,ri)=>rowHtml(r,gi,ri)).join('')+'</div>';if(g.footer)h+='<p style="color:var(--dim);padding:0 4px;margin-top:-6px">'+esc(g.footer)+'</p>'});
+  $('settings').innerHTML=h;(p.events||[]).forEach(handleEvent);if(p.loading)setTimeout(()=>{if(tab==='settings'&&pageData===p)loadSettings()},800)}
+function rowHtml(r,gi,ri){const dis=r.enabled===false?' dis':'';const sub=r.subtitle?'<small>'+esc(r.subtitle)+'</small>':'';const on=' onclick="rowTap('+gi+','+ri+')"';
+  if(r.type==='toggle')return'<div class="row tap'+dis+'"'+on+'><div class="t"><b>'+esc(r.title)+'</b>'+sub+'</div><div class="sw'+(r.checked?' on':'')+'"></div></div>';
+  if(r.type==='slider'||r.type==='number')return'<div class="row'+dis+'"><div class="t"><b>'+esc(r.title)+'</b>'+sub+'</div><div class="stp"><button class="b" aria-label="Down" onpointerdown="holdStep(event,'+gi+','+ri+',-1)">−</button><span class="v" id="sv'+gi+'_'+ri+'">'+esc(r.value||r.number)+'</span><button class="b" aria-label="Up" onpointerdown="holdStep(event,'+gi+','+ri+',1)">+</button></div></div>';
+  if(r.type==='color')return'<div class="row"><div class="t"><b>'+esc(r.title)+'</b></div><input type="color" value="'+esc(r.value)+'" style="width:54px;height:36px;border:0;background:none" onchange="act(\'color\',pageData.groups['+gi+'].rows['+ri+'].id,this.value)"></div>';
+  const rm=r.removeLabel?'<button class="b" style="padding:4px 10px;font-size:13px" onclick="event.stopPropagation();rmRow('+gi+','+ri+')">'+esc(r.removeLabel)+'</button>':'';
+  return'<div class="row tap'+dis+(r.destructive?' bad':'')+(r.selected?' sel':'')+'"'+on+'><div class="t"><b>'+esc(r.title)+'</b>'+sub+'</div>'+rm+'<div class="v">'+esc(r.value||'')+(r.type==='link'&&!r.value&&!r.removeLabel?'›':'')+'</div></div>'}
+// Number and slider rows: − and + buttons (hold to repeat); the value is sent once the presses stop.
+function stepOf(r){if(r.type==='slider')return r.steps>0?(r.max-r.min)/r.steps:1;const span=(r.max!=null&&r.min!=null)?r.max-r.min:100;return span<=160?1:span<=1000?5:10}
+let stepTimer=null,stepRepeat=null,stepSend=null;
+function stepOnce(gi,ri,dir){const r=pageData.groups[gi].rows[ri];let v=(+r.number)+dir*stepOf(r);if(r.min!=null)v=Math.max(r.min,v);if(r.max!=null)v=Math.min(r.max,v);v=Math.round(v*1000)/1000;if(v===+r.number)return;r.number=v;
+  const el=$('sv'+gi+'_'+ri);if(el)el.textContent=v+(r.suffix?(r.suffix==='%'?'%':' '+r.suffix):'');
+  clearTimeout(stepSend);stepSend=setTimeout(()=>{act(r.type==='slider'?'slider':'number',r.id,r.type==='slider'?v:String(v))},450)}
+function holdStep(e,gi,ri,dir){e.preventDefault();stopStep();stepOnce(gi,ri,dir);stepTimer=setTimeout(()=>{stepRepeat=setInterval(()=>stepOnce(gi,ri,dir),110)},400);
+  const up=()=>{stopStep();window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up)};window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up)}
+function stopStep(){clearTimeout(stepTimer);clearInterval(stepRepeat);stepTimer=stepRepeat=null}
+function rmRow(gi,ri){act('remove',pageData.groups[gi].rows[ri].id)}
+function rowTap(gi,ri){const r=pageData.groups[gi].rows[ri];
+  if(r.type==='toggle')act('toggle',r.id,!r.checked);
+  else if(r.type==='link')act('activate',r.id);
+  else if(r.type==='choice')dialog(r.title,r.subtitle,r.options.map(o=>'<div class="opt'+(o.selected?' sel':'')+'" data-id="'+esc(o.id)+'"><div style="flex:1">'+esc(o.label)+(o.subtitle?'<small>'+esc(o.subtitle)+'</small>':'')+'</div>'+(o.selected?'✓':'')+'</div>').join(''),box=>box.querySelectorAll('.opt').forEach(e=>e.onclick=()=>{closeDlg();act('choose',r.id,e.dataset.id)}));
+  else if(r.type==='checklist')dialog(r.title,r.subtitle,r.options.map(o=>'<label class="opt"><input type="checkbox" value="'+esc(o.id)+'"'+(o.checked?' checked':'')+(o.locked?' disabled':'')+'><div style="flex:1">'+esc(o.label)+(o.subtitle?'<small>'+esc(o.subtitle)+'</small>':'')+'</div></label>').join('')+'<div class="btns" style="margin-top:12px"><button class="b acc" id="dOk">Save</button><button class="b" onclick="closeDlg()">Cancel</button></div>',box=>{$('dOk').onclick=()=>{const ids=[...box.querySelectorAll('input:checked')].map(i=>i.value);closeDlg();act('checklist',r.id,ids)}});
+  else if(r.type==='text')editDialog(r,'text',r.title,r.subtitle||r.hint,r.value,'text')}
+function editDialog(r,type,title,hint,value,inputType){dialog(title,hint,'<input type="'+inputType+'" id="dIn" value="'+esc(value)+'"'+(r.min!==undefined?' min="'+r.min+'" max="'+r.max+'"':'')+' placeholder="'+esc(r.hint||'')+'"><div class="err" id="dErr"></div><div class="btns"><button class="b acc" id="dOk">Save</button>'+(r.resetLabel?'<button class="b" id="dReset">'+esc(r.resetLabel)+'</button>':'')+'<button class="b" onclick="closeDlg()">Cancel</button></div>',()=>{
+  $('dOk').onclick=async()=>{const err=await act(type,r.id,$('dIn').value);if(err)$('dErr').textContent=err;else closeDlg()};
+  if(r.resetLabel)$('dReset').onclick=async()=>{await act('resetText',r.id);closeDlg()};$('dIn').focus()})}
+function dialog(title,text,html,setup){$('dlgBox').innerHTML='<h3>'+esc(title)+'</h3>'+(text?'<p>'+esc(text)+'</p>':'')+html;$('dlg').style.display='flex';if(setup)setup($('dlgBox'))}
+function closeDlg(){$('dlg').style.display='none'}
+function handleEvent(e){
+  if(e.type==='message')toast(e.text,e.error);
+  else if(e.type==='open'){if(e.page==='LOGS')document.querySelector('nav button[data-s=diag]').click();else if(e.supported){stack.push({page:e.page,arg:e.arg||null});loadSettings()}else toast('This screen opens on the TV only. Use the Remote tab to work it there.')}
+  else if(e.type==='external')toast('This opens on the TV only ('+e.target.toLowerCase().replace('_',' ')+'). Use the Remote tab.');
+  else if(e.type==='confirm')dialog(e.title,e.message,'<div class="btns"><button class="b '+(e.destructive?'red':'acc')+'" id="dOk">'+esc(e.confirmLabel)+'</button><button class="b" onclick="closeDlg()">Cancel</button></div>',()=>{$('dOk').onclick=()=>{closeDlg();act('confirm',e.id)}});
+  else if(e.type==='editText')editDialog(e.row,'text',e.row.title,e.row.subtitle||e.row.hint,e.row.value,'text');
+  else if(e.type==='url')dialog('Open link',e.url,'<div class="btns"><a class="b acc" target="_blank" rel="noopener" href="'+esc(e.url)+'" onclick="closeDlg()">Open on this phone</a><button class="b" onclick="closeDlg()">Cancel</button></div>');
+  else if(e.type==='saveFile'){const a=document.createElement('a');a.href='data:application/octet-stream;base64,'+e.base64;a.download=e.fileName;a.click()}
+  else if(e.type==='openFile'){const i=document.createElement('input');i.type='file';i.onchange=()=>{const f=i.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>act('import',cur().page,String(rd.result).split(',')[1]);rd.readAsDataURL(f)};i.click()}}
+
+// Browse
+let bstack=[{v:'home'}],blibs=null,bseq=0;
+const bcur=()=>bstack[bstack.length-1];
+const img=(it,path,w,h)=>path?'/api/img?server='+encodeURIComponent(it.server)+'&path='+encodeURIComponent(path)+'&w='+w+'&h='+h:'';
+function tile(it){const src=img(it,it.poster,240,360);return'<div class="tile" onclick="browseItem(\''+esc(it.server)+'\',\''+esc(it.id)+'\')"><div class="img">'+(src?'<img loading="lazy" src="'+src+'" alt="">':'')+(it.progress?'<div class="bar" style="width:'+it.progress+'%"></div>':'')+(it.watched?'<div class="seen">\u2713</div>':'')+(it.quality?'<div class="q'+(it.progress?' up':'')+'">'+esc(it.quality)+'</div>':'')+'</div><b>'+esc(it.title)+'</b><small>'+esc(it.detail||'')+'</small></div>'}
+function shelves(rows){return rows.map(r=>'<h2>'+esc(r.title)+'</h2><div class="shelf">'+r.items.map(tile).join('')+'</div>').join('')}
+function browseGo(v){if(v.v==='search'&&!v.q.trim())return;if(v.v==='home'||v.v==='library')bstack=[v];else bstack.push(v);browseShow()}
+function browseBack(){if(bstack.length>1){bstack.pop();browseShow()}}
+function browseItem(server,id){browseGo({v:'item',server:server,id:id})}
+async function browseChips(){if(!blibs){try{blibs=(await api('/api/browse/libraries')).libraries}catch(e){blibs=null;return}}
+  const c=bstack[0];$('bchips').innerHTML='<button class="chip'+(c.v==='home'?' on':'')+'" onclick="browseGo({v:\'home\'})">Home</button>'+blibs.map((l,i)=>'<button class="chip'+(c.v==='library'&&c.server===l.server&&c.id===l.id?' on':'')+'" onclick="browseLib('+i+')">'+esc(l.title)+'</button>').join('')}
+function browseLib(i){const l=blibs[i];browseGo({v:'library',server:l.server,id:l.id,title:l.title,genre:'',unwatched:false})}
+async function browseShow(){const v=bcur(),host=$('browse'),my=++bseq;$('bback').style.display=bstack.length>1?'':'none';browseChips();
+  host.innerHTML='<div class="card pad">Loading\u2026</div>';
+  try{
+    if(v.v==='home'){const d=await api('/api/browse/home');if(my!==bseq)return;
+      host.innerHTML=d.rows.length?shelves(d.rows):'<div class="card pad">'+(d.loading?'The home screen is still loading\u2026':esc(d.error||'Nothing on the home screen yet. Pick a library above.'))+'</div>';
+      if(d.loading)setTimeout(()=>{if(my===bseq&&tab==='browse')browseShow()},2500)}
+    else if(v.v==='library'){const q='server='+encodeURIComponent(v.server)+'&id='+encodeURIComponent(v.id);
+      if(!v.cats)v.cats=await api('/api/browse/categories?'+q).catch(()=>({genres:[],rows:[]}));
+      const d=await api('/api/browse/library?'+q+'&offset=0&genre='+encodeURIComponent(v.genre||'')+'&unwatched='+(v.unwatched?1:0));if(my!==bseq)return;
+      v.items=d.items;v.total=d.total;renderLibrary(v)}
+    else if(v.v==='search'){$('bq').value=v.q;const d=await api('/api/browse/search?q='+encodeURIComponent(v.q));if(my!==bseq)return;
+      host.innerHTML='<h2>Results for \u201C'+esc(v.q)+'\u201D</h2>'+(d.items.length?'<div class="tiles">'+d.items.map(tile).join('')+'</div>':'<div class="card pad">Nothing found.</div>')}
+    else if(v.v==='person'){const d=await api('/api/browse/person?server='+encodeURIComponent(v.server)+'&id='+encodeURIComponent(v.id));if(my!==bseq)return;
+      const ph=img(v,v.thumb,240,240);
+      host.innerHTML='<div class="card pad" style="display:flex;gap:12px;align-items:center"><div style="width:72px;height:72px;border-radius:50%;overflow:hidden;background:var(--card2);flex:none">'+(ph?'<img src="'+ph+'" style="width:100%;height:100%;object-fit:cover" alt="">':'')+'</div><div><b style="font-size:18px">'+esc(v.name)+'</b><div style="color:var(--dim)">'+d.total+' title'+(d.total===1?'':'s')+' in your library</div></div></div>'+(d.items.length?'<div class="tiles">'+d.items.map(tile).join('')+'</div>':'<div class="card pad">Nothing of theirs in your library.</div>');window.scrollTo(0,0)}
+    else if(v.v==='item'){const d=await api('/api/browse/item?server='+encodeURIComponent(v.server)+'&id='+encodeURIComponent(v.id));if(my!==bseq)return;renderItem(d)}
+  }catch(e){if(my===bseq)host.innerHTML='<div class="card pad err">'+esc(e.message)+'</div>'}}
+function renderLibrary(v){const g=v.cats.genres||[];
+  let h='<div class="btns" style="margin-bottom:10px"><select id="bgenre" style="width:auto;flex:1" onchange="bcur().genre=this.value;browseShow()"><option value="">All categories</option>'+g.map(x=>'<option value="'+esc(x.value)+'"'+(x.value===v.genre?' selected':'')+'>'+esc(x.title)+'</option>').join('')+'</select><button class="chip'+(v.unwatched?' on':'')+'" onclick="bcur().unwatched=!bcur().unwatched;browseShow()">Unwatched</button></div>';
+  if(!v.genre&&!v.unwatched&&v.cats.rows.length)h+=shelves(v.cats.rows);
+  h+='<h2>'+esc(v.title)+' ('+v.total+')</h2><div class="tiles" id="btiles">'+v.items.map(tile).join('')+'</div>';
+  if(v.items.length<v.total)h+='<div class="btns" style="justify-content:center;margin:14px 0"><button class="b" onclick="browseMore()">Load more</button></div>';
+  $('browse').innerHTML=h}
+async function browseMore(){const v=bcur();try{const d=await api('/api/browse/library?server='+encodeURIComponent(v.server)+'&id='+encodeURIComponent(v.id)+'&offset='+v.items.length+'&genre='+encodeURIComponent(v.genre||'')+'&unwatched='+(v.unwatched?1:0));if(!d.items.length){v.total=v.items.length}else{v.items=v.items.concat(d.items);v.total=d.total}renderLibrary(v)}catch(e){toast(e.message,true)}}
+function renderItem(d){const src=img(d,d.poster,300,450);const kids=d.children||[];const eps=kids.length&&kids[0].kind==='episode';
+  let h='<div class="card pad"><div class="hero"><div class="img">'+(src?'<img src="'+src+'" alt="">':'')+'</div><div style="flex:1;min-width:0"><b style="font-size:18px">'+esc(d.title)+'</b><div style="color:var(--dim);margin:4px 0">'+esc([d.detail,d.rating].filter(Boolean).join(' \u00B7 '))+'</div><div style="color:var(--dim);font-size:13px">'+esc((d.genres||[]).slice(0,4).join(', '))+'</div>';
+  if(d.playable)h+='<div class="btns" style="margin-top:10px"><button class="b acc" onclick="browsePlay(\''+esc(d.server)+'\',\''+esc(d.id)+'\',false)">'+(d.progress?'Resume on TV':'Play on TV')+'</button>'+(d.progress?'<button class="b" onclick="browsePlay(\''+esc(d.server)+'\',\''+esc(d.id)+'\',true)">Start over</button>':'')+'</div>';
+  h+='</div></div>'+(d.summary?'<p style="margin:12px 0 0;color:var(--dim)">'+esc(d.summary)+'</p>':'')+'</div>';
+  bcast=d.cast||[];
+  if(bcast.length)h+='<h2>Cast</h2><div class="shelf cast">'+bcast.map((c,i)=>{const ph=img(d,c.thumb,200,200);return'<div class="tile" onclick="browsePerson('+i+',\''+esc(d.server)+'\')"><div class="img">'+(ph?'<img loading="lazy" src="'+ph+'" alt="">':esc((c.name||'?').charAt(0)))+'</div><b>'+esc(c.name)+'</b><small>'+esc(c.role||'')+'</small></div>'}).join('')+'</div>';
+  if(eps)h+='<h2>Episodes</h2><div class="card">'+kids.map(k=>{const st=img(k,k.still,400,225);return'<div class="ep"><div class="img" onclick="browsePlay(\''+esc(k.server)+'\',\''+esc(k.id)+'\',false)">'+(st?'<img loading="lazy" src="'+st+'" alt="">':'')+(k.progress?'<div class="bar" style="position:absolute;left:0;bottom:0;height:4px;background:var(--acc);width:'+k.progress+'%"></div>':'')+'</div><div class="t" onclick="browseItem(\''+esc(k.server)+'\',\''+esc(k.id)+'\')"><b>'+esc(k.detail||k.title)+'</b><small>'+(k.watched?'\u2713 watched':'')+'</small></div><button class="b" onclick="browsePlay(\''+esc(k.server)+'\',\''+esc(k.id)+'\',false)">&#9654;</button></div>'}).join('')+'</div>';
+  else if(kids.length)h+='<h2>'+(d.kind==='show'?'Seasons':'Titles')+'</h2><div class="tiles">'+kids.map(tile).join('')+'</div>';
+  $('browse').innerHTML=h;window.scrollTo(0,0)}
+let bcast=[];
+function browsePerson(i,server){const c=bcast[i];if(c)browseGo({v:'person',server:server,id:c.id,name:c.name,thumb:c.thumb})}
+function browsePlay(server,id,restart){guard(api('/api/browse/play',{server:server,id:id,restart:restart}).then(()=>{toast('Playing on the TV');document.querySelector('nav button[data-s=player]').click()}))}
+
+// Nova options
+const NOVA_OPTS=[
+ ['passthrough','Audio passthrough',[[-1,'Auto (Nova IEC, when SlopFlix passthrough is on)'],[0,'Off (decode to PCM)'],[1,'Nova IEC encapsulation'],[2,'System encapsulation (AudioTrack encoded)'],[3,'Re-encode to AC3']],'Changes the playing film\'s audio at once.'],
+ ['decoder','Video decoder',[[0,'Auto (hardware first)'],[4,'MediaCodec only'],[1,'Software']],'Next film.'],
+ ['audioDecoder','Audio decoder',[[1,'FFmpeg'],[2,'MediaCodec'],[0,'Auto']],'Next film.'],
+ ['audioInterface','Audio output',[[0,'Auto'],[1,'AudioTrack'],[2,'OpenSL ES']],'Next film.'],
+ ['downmix','Downmix to stereo (PCM only)',[[false,'No'],[true,'Yes']],''],
+ ['maxPcmChannels','Max PCM channels',[[0,'From the HDMI sink'],[2,'2'],[6,'6 (5.1)'],[8,'8 (7.1)']],''],
+ ['dynamicAudioDelay','Dynamic audio delay (sink latency)',[[false,'Off'],[true,'On']],''],
+ ['streamBufferMb','Network buffer',[[0,'Nova default'],[32,'32 MB'],[64,'64 MB'],[128,'128 MB'],[200,'200 MB']],'Next film.'],
+ ['plainHttp','Plex LAN links over plain http',[[true,'Yes'],[false,'No (https)']],'Next film.'],
+ ['codepage','Text subtitle codepage',[[0,'Central European (1250)'],[1252,'Western (1252)'],[1251,'Cyrillic (1251)']],''],
+ ['subScale','Subtitle size',[[70,'70%'],[85,'85%'],[100,'100%'],[115,'115%'],[130,'130%'],[150,'150%']],''],
+ ['doviMode','Dolby Vision',[[0,'Auto'],[1,'Mode 1'],[2,'Mode 2'],[3,'Mode 3']],'Next film.'],
+ ['extraCodecs','Extra HDMI codecs to claim',[[0,'None (trust the sink)'],[262144,'E-AC3 JOC (Atmos)'],[278528,'E-AC3 JOC + TrueHD'],[16384,'TrueHD']],'For sinks that under-report.'],
+];
+let novaCfg={};
+function novaRender(st){
+ $('novaOpts').innerHTML=NOVA_OPTS.map(([k,label,opts,note])=>'<div style="margin-bottom:12px"><small style="display:block;font-weight:600;margin-bottom:4px">'+esc(label)+'</small><select style="width:100%" onchange="novaPick(\''+k+'\',this.value)">'+opts.map(([v,t])=>'<option value="'+esc(JSON.stringify(v))+'"'+(JSON.stringify(v)===JSON.stringify(novaCfg[k])?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select>'+(note?'<small style="color:var(--dim)">'+esc(note)+'</small>':'')+'</div>').join('');
+ const s=st;$('novaState').textContent=s?('Now playing on Nova\nDecoder: '+s.decoder+'\nVideo: '+(s.video||'?')+'\nAudio: '+(s.audio||'?')+'\nPassthrough: '+(s.passthrough?'✅ yes (bitstream)':'no (PCM)')+'\nBuffer: '+s.bufferPercent+'%'):'Nova is not playing.'}
+function novaPick(k,v){const o={};o[k]=JSON.parse(v);novaSet(o)}
+async function novaSet(o){try{const r=await api('/api/nova',o);novaCfg=r.settings;novaRender(null);toast('Saved');loadNova()}catch(e){toast(e.message,true)}}
+async function loadNova(){try{const r=await api('/api/nova');novaCfg=r.settings;novaRender(r.state)}catch(e){toast(e.message,true)}}
+
+pollStatus();pollSamples();pollLogs();browseShow();
+setInterval(pollStatus,5000);setInterval(pollSamples,5000);setInterval(pollLogs,2500);setInterval(pollPlayer,1500);setInterval(pollLook,2500);applyTheme();setInterval(applyTheme,60000);setInterval(pollUpd,4000);pollUpd();
+</script>
+</body>
+</html>
