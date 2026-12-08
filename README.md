@@ -65,7 +65,8 @@ On top of that, SlopFlix replaces the player, adds a browser control panel and t
 Plezy plays video with mpv. SlopFlix plays everything through **Nova's avos engine**, the one inside Nova Video Player,
 built into the app:
 
-- **Hardware decoding first** (MediaCodec), with FFmpeg software decoding as a fallback; choose per device.
+- **Hardware video decoding first** (MediaCodec), with FFmpeg software decoding as a fallback; audio is decoded by
+  FFmpeg. Both are selectable per device.
 - **HDR and Dolby Vision** on the TV's video plane, with a Dolby Vision mode switch.
 - **Audio passthrough done properly**: Dolby Digital, DD+ (including Atmos inside E-AC3), TrueHD and DTS to your
   receiver or soundbar, with Nova's own IEC encapsulation, the system's, or a re-encode to AC3 for older receivers.
@@ -85,6 +86,7 @@ Turn on **Web Remote** (Settings → Advanced) and open the address it shows fro
 - **Every setting** of the app, laid out like the app, so you never have to type with a TV remote again.
 - **Remote keys** for the whole app, the logs, and the engine's own diagnostics (dropped frames, frame rate, A/V sync,
   buffer).
+- **Diagnostics download**: one zip with the app's logs, system log and device details, for a bug report.
 - **Optional password**, start at boot, and protection against websites on your network talking to it.
 
 <p align="center">
@@ -108,7 +110,7 @@ Turn on **Web Remote** (Settings → Advanced) and open the address it shows fro
 - **Its own tracker registrations**: Trakt, Simkl and MDBList sign in with a short code on the service's site;
   MyAnimeList signs in inside the app (no third-party relay server).
 - **No crash-report service, no analytics, no Play Store billing**: the app talks only to your servers and the
-  services you connect.
+  services you connect. Logs stay on the device until you download them from the web remote yourself.
 
 ## SlopFlix vs Plezy
 
@@ -125,7 +127,8 @@ Turn on **Web Remote** (Settings → Advanced) and open the address it shows fro
 | Quality line on cards | No | **Optional** (4K HDR, 1080p DV…) |
 | Home card size | Fixed | **Adjustable** |
 | Updates | App stores / GitHub | **Built-in updater** from GitHub releases |
-| Crash reports, billing | Sentry, Play Billing | **None** |
+| Crash reports | Sentry (sent automatically) | **Diagnostics zip** you download from the web remote; nothing is sent |
+| Play Store billing | Yes | **None** |
 | MyAnimeList sign-in | Through Plezy's relay server | **Inside the app** |
 | Shaders, ambient lighting | Yes (mpv) | No (not available in Nova) |
 | Discord Rich Presence | Desktop | No |
@@ -154,7 +157,7 @@ SlopFlix is free and always will be. If it's useful to you, you can buy the deve
 Donations go to SlopFlix only, not to the Plezy or Nova projects; to support them, see their own pages.
 
 Found a bug? [Open an issue](https://github.com/ivicask/SlopFlix/issues) with your device, Android version and,
-if you can, the log from Settings → Advanced → View Logs.
+if you can, the diagnostics zip from the web remote (Download all), or the log from Settings → Advanced → View Logs.
 
 ## Building
 
