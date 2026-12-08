@@ -85,6 +85,15 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
     private var muted = false
     private var audioDelayMs = 0
     private var subDelayMs = 0
+    // Experimental subtitle auto-sync: the delay it steers (in place of the viewer's while on) and what it runs for.
+    private var autoSync: SubtitleAutoSync? = null
+    private var autoSyncKey: String? = null
+    private var autoDelayMs: Int? = null
+    private var autoSyncFilm: String? = null
+    private var autoSyncFilmSeen = false
+    private var restoredFor: String? = null
+    private var runningMemKey: String? = null
+    private val subtitlePaths = HashMap<Int, String>()
     private var speed = 1.0
     private var audioTrackIndex = 0
     private var subtitleTrackIndex = -1
@@ -294,7 +303,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         if (id != state.loadId) return
         val data = p.getMediaMetadata(IMediaPlayer.METADATA_ALL, IMediaPlayer.BYPASS_METADATA_FILTER)
         p.setAvDelay(-audioDelayMs)
-        p.setSubtitleDelay(subDelayMs)
+        p.setSubtitleDelay(autoDelayMs ?: subDelayMs)
         // Always, 1× too: Nova keeps the last speed process-wide (audio_interface's audio_speed, which the video
         // renderer's timing reads), so a film opened at 1× after one played at 1.25× would time its frames at 1.25×
         // against 1× audio and drop every one as late: sound and subtitles go on over a frozen picture.
@@ -340,6 +349,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         for (i in 0 until int(IMediaPlayer.METADATA_KEY_NB_SUBTITLE_TRACK)) {
             val k = IMediaPlayer.METADATA_KEY_SUBTITLE_TRACK + IMediaPlayer.METADATA_KEY_SUBTITLE_TRACK_MAX * i
             val path = str(k + IMediaPlayer.METADATA_KEY_SUBTITLE_TRACK_PATH)?.takeIf { it.isNotEmpty() }
+            if (path != null) subtitlePaths[i] = path else subtitlePaths.remove(i)
             out += Track(
                 id = i + 1L, kind = TrackKind.SUBTITLE,
                 title = str(k + IMediaPlayer.METADATA_KEY_SUBTITLE_TRACK_NAME),
@@ -445,7 +455,79 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
             Log.w(TAG, "Poll failed: $t")
             if (t.message?.contains("AVOS_ERR_CRITICAL") == true) streamDied("the position poll", always = false)
         }
+        updateAutoSync()
         handler.postDelayed(poller, POLL_MS)
+    }
+
+    /**
+     * Starts, restarts (another film, subtitle or audio track) or stops subtitle auto-sync as the player menu's
+     * switch says. It works from external subtitle files only for now. Nova thread, from the position poll.
+     */
+    private fun updateAutoSync() {
+        val switch = com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSync
+        val want = switch.value
+        val path = subtitlePaths[subtitleTrackIndex]
+        val url = openedUrl
+        // The switch is per film: another film starts with it off (the same one reopened, as after a dropped
+        // connection, keeps it).
+        val film = url?.let { AutoSyncMemory.pathOf(request?.url ?: it) }
+        if (prepared && film != null && film != autoSyncFilm) {
+            autoSyncFilm = film
+            restoredFor = null
+            if (want && autoSync == null && autoSyncKey == null && autoSyncFilmSeen) { switch.value = false; return }
+            autoSyncFilmSeen = true
+        }
+        val memKey = if (film != null && path != null) AutoSyncMemory.key(film, externalSources[File(path).name] ?: File(path).name) else null
+        if (memKey != null && restoredFor != memKey) {
+            restoredFor = memKey
+            if (!want && AutoSyncMemory.isOn(context, memKey)) {
+                Log.i("AutoSync", "On again: it was on for this film and subtitle")
+                switch.value = true
+                return
+            }
+        }
+        // The viewer turned it off while it ran: remembered as off for this film and subtitle.
+        if (!want && autoSync != null) runningMemKey?.let { AutoSyncMemory.setOn(context, it, false) }
+        val key = if (want && prepared && url != null) "$url|$subtitleTrackIndex|$path|$audioTrackIndex" else null
+        if (key == autoSyncKey) return
+        stopAutoSync()
+        autoSyncKey = key
+        if (key == null || url == null) return
+        if (path == null) {
+            com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSyncStatus.value =
+                if (subtitleTrackIndex < 0) "Pick a subtitle first" else "Works with external subtitle files (SRT, ASS, VTT) only for now"
+            Log.i("AutoSync", "Not started: subtitle track ${subtitleTrackIndex + 1} is ${if (subtitleTrackIndex < 0) "none" else "inside the file"}")
+            return
+        }
+        val mem = memKey!!
+        AutoSyncMemory.setOn(context, mem, true)
+        runningMemKey = mem
+        val sync = SubtitleAutoSync(
+            url = url, headers = request?.headers.orEmpty(), audioIndex = audioTrackIndex, subtitlePath = path,
+            remembered = AutoSyncMemory.points(context, mem),
+            onLocked = { at, ms -> AutoSyncMemory.addPoint(context, mem, at, ms) },
+            position = { state.positionSeconds },
+            playing = { prepared && !state.paused && !state.buffering },
+            apply = { ms -> handler.post { if (autoSync != null) setAutoDelay(ms) } },
+            status = { com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSyncStatus.value = it },
+        )
+        autoSync = sync
+        sync.start()
+    }
+
+    private fun stopAutoSync() {
+        autoSync?.stop() ?: return
+        autoSync = null
+        runningMemKey = null
+        autoSyncKey = null
+        setAutoDelay(null)
+        com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSyncStatus.value = ""
+        Log.i("AutoSync", "Off; subtitle delay back to the viewer's ${subDelayMs} ms")
+    }
+
+    private fun setAutoDelay(ms: Int?) {
+        autoDelayMs = ms
+        player?.takeIf { prepared }?.setSubtitleDelay(ms ?: subDelayMs)
     }
 
     private var deathReported = false
@@ -465,6 +547,8 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
 
     private fun closePlayer() {
         deathReported = false
+        stopAutoSync()
+        subtitlePaths.clear()
         handler.removeCallbacks(poller)
         val p = player ?: return
         player = null
@@ -516,8 +600,15 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
 
     override fun setSubtitleDelay(seconds: Double) {
         handler.post {
-            subDelayMs = (seconds * 1000).toInt()
-            player?.takeIf { prepared }?.setSubtitleDelay(subDelayMs)
+            val ms = (seconds * 1000).toInt()
+            // The viewer setting a delay of their own while auto-sync steers it: theirs wins, auto-sync turns off.
+            if (ms != subDelayMs && autoSync != null) {
+                Log.i("AutoSync", "The viewer set a delay (${ms} ms): auto-sync off")
+                com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSync.value = false
+                stopAutoSync()
+            }
+            subDelayMs = ms
+            player?.takeIf { prepared }?.setSubtitleDelay(autoDelayMs ?: subDelayMs)
             publish { it.copy(subtitleDelaySeconds = seconds) }
         }
     }
@@ -964,6 +1055,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
             "audio" to s.tracks.firstOrNull { it.kind == TrackKind.AUDIO && it.selected }?.let { "${it.codec ?: ""} ${it.channels ?: ""}ch ${it.language ?: ""}" },
             "audioDelay" to s.audioDelaySeconds,
             "subDelay" to s.subtitleDelaySeconds,
+            "subAutoSync" to (autoDelayMs?.let { "$it ms" } ?: if (autoSync != null) "listening" else "off"),
             "bufferPercent" to bufferPercent,
         )
     }

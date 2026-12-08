@@ -16,6 +16,13 @@ object WebRemoteInfo {
     @kotlin.concurrent.Volatile
     var setSubtitleLook: ((size: Int, position: Int) -> Unit)? = null
 
+    /**
+     * Experimental subtitle auto-sync (the player's subtitle menu, the web remote): on or off for this run of the app,
+     * and what it last found ("Delay +2.30 s"); the Nova engine follows the switch and writes the note.
+     */
+    val subtitleAutoSync = MutableStateFlow(false)
+    val subtitleAutoSyncStatus = MutableStateFlow("")
+
     /** [AppSettings.shelfCardScale] as the UI follows it live (the platform keeps it current); 100 is the layout's own size. */
     val shelfCardScale = MutableStateFlow(100)
 
