@@ -447,8 +447,8 @@ object AppSettings {
     val subtitleUseMargins = bool("subtitle_use_margins", true, R_E)
 
     /**
-     * Diagnostic build: subtitles keep one size and one place on the screen whatever the video's shape or the subtitle's
-     * kind (`SubtitleStyle.fixedOnScreen`). On by default.
+     * Subtitles keep one size and one place on the screen whatever the video's shape or the subtitle's kind (text, styled,
+     * picture): Settings → Subtitles, "Same size and place for every film" (`SubtitleStyle.fixedOnScreen`). On by default.
      */
     val subtitleFixedOnScreen = bool("subtitle_fixed_on_screen", true, SettingPolicy.NONE)
 

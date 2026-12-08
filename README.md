@@ -6,6 +6,7 @@ open in any browser.
 
 <p>
   <a href="#download"><b>Download</b></a> ·
+  <a href="#built-for-speed">Speed</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#what-slopflix-adds">What's new</a> ·
   <a href="#slopflix-vs-plezy">SlopFlix vs Plezy</a> ·
@@ -23,6 +24,31 @@ open in any browser.
 
 > SlopFlix is an independent fork of [Plezy](https://github.com/edde746/plezy) by edde746. It is **not** made,
 > endorsed or supported by the Plezy project or by Nova Video Player, so please don't report SlopFlix problems to them.
+
+## Built for speed
+
+SlopFlix is Plezy cut down to what an Android phone or TV box needs, with a faster player inside.
+
+- **Current Nova engine, current FFmpeg.** Playback runs on the avos engine from Nova Video Player's latest source,
+  built into the app with **FFmpeg 9.1** and **dav1d 1.5.5** (AV1). Hardware decoding goes first and FFmpeg takes over
+  anything the chip can't do, so nearly every file plays without transcoding on the server: HEVC, AV1, VP9 and H.264
+  video, Dolby and DTS audio, MKV, MP4 and TS files.
+- **Nova replaces mpv** rather than sitting beside it: one video engine in the app and in memory.
+- **A trimmed FFmpeg.** SlopFlix builds FFmpeg itself, with Nova's own recipe and patches, keeping every decoder and
+  file format but dropping what the player never calls: the Opus library (FFmpeg's built-in Opus decoder does the
+  job), the headphone-surround library and all but the handful of audio filters Nova uses. The filter library went
+  from 3.8 MB to 0.2 MB, and the APK lost about 6 MB. How it's built: [`android/player/ffmpeg`](android/player/ffmpeg).
+- **Cleaned up: about 280,000 lines of code removed.** The source is Android only (no iOS, tvOS, macOS, Windows or
+  Linux apps, no mpv), and the app no longer starts the Sentry crash reporter or the Play Store billing client, two
+  libraries that ran in the background of every launch.
+- **Lighter on memory.** When a video starts, the artwork decoded for the screens behind it is released, leaving
+  that memory to the player. That matters on boxes with 2 GB of RAM.
+- **Precompiled startup.** A Baseline Profile recorded from real use tells Android which code to compile ahead of
+  time, so the first launch and the first scroll through a library don't stutter.
+- **Faster play start.** The stream opens while the TV switches its refresh rate instead of after, local Plex links
+  can use plain http (less work for weak boxes), and the read-ahead buffer is adjustable.
+- **One APK per device type**, about 37 MB for 64-bit and 31 MB for 32-bit devices, with the whole player and FFmpeg
+  included and unused resources stripped.
 
 ## Download
 
@@ -76,6 +102,11 @@ built into the app:
   while it switches, and keeping the rate between episodes so binge-watching doesn't blink the screen.
 - **Network tuning**: how far ahead to read, and plain http for local Plex links (faster on weak boxes).
 - **External subtitles** picked up next to the video, with live subtitle size and position (even below the picture).
+  Size and position are remembered: set them once, from the player or the web remote, and every film, episode and
+  subtitle file after that uses them.
+- **Subtitles that stay put**: one switch (on by default) keeps every subtitle type, plain text, styled ASS/SSA
+  and Blu-ray/DVD picture subtitles (PGS/VobSub), at the size and place you set, measured on the screen. A wide
+  film's black bars, a 4:3 episode or a file's own styling no longer make them jump, shrink or grow.
 
 ### The web remote
 
@@ -101,8 +132,7 @@ Turn on **Web Remote** (Settings → Advanced) and open the address it shows fro
 - **Picture quality on cards**: an optional faint "4K HDR" or "1080p DV" line on movies and episodes.
 - **Home row card size**, library density, an OLED theme and a switch for the blurred Home backdrop (off: true black).
 - **Title pages** show the time left, Start over and what's up next.
-- **Lighter on small boxes**: artwork memory is freed while a film plays, startup code is precompiled (Baseline
-  Profile), and the APK is smaller (no crash-report or Play Store billing libraries).
+- **Lighter on small boxes**: see [Built for speed](#built-for-speed).
 - **Built-in updater** from this page's releases.
 
 ### Accounts and privacy
@@ -122,6 +152,7 @@ Turn on **Web Remote** (Settings → Advanced) and open the address it shows fro
 | Refresh-rate matching | On/off | **On/off plus wait, open-during-switch and keep-rate tuning** |
 | Dolby Vision | Profile conversion (mpv) | **Dolby Vision mode** on the video plane |
 | Audio sync | Manual offset | Manual offset plus **dynamic delay** from the output |
+| Subtitle size and place | Follow each film's shape and styling | **Same for every film** and subtitle type (text, ASS, PGS) |
 | Browser control | No | **Web remote**: browse, play, all settings, logs, diagnostics |
 | Number settings on a TV | Keyboard fields | **Remote steppers** |
 | Quality line on cards | No | **Optional** (4K HDR, 1080p DV…) |
@@ -183,7 +214,9 @@ complete corresponding source for the released APKs.
   project's; see [TRADEMARKS.md](TRADEMARKS.md) for its trademark policy, which this fork follows.
 - [Nova Video Player](https://github.com/nova-video-player/aos-AVP) (Apache-2.0): the avos engine and its Java glue,
   under `android/player`.
-- [FFmpeg](https://ffmpeg.org) (LGPL-2.1), dav1d, Opus and libmysofa: linked by the Nova engine.
+- [FFmpeg](https://ffmpeg.org) 9.1 (LGPL-2.1), built for SlopFlix as described in
+  [`android/player/ffmpeg`](android/player/ffmpeg), with [dav1d](https://code.videolan.org/videolan/dav1d) (BSD) and
+  OpenSSL (Apache-2.0): linked by the Nova engine.
 - [Open Watch Party](https://openwatch.party): Watch Together's protocol and public relays.
 
 The licence texts of everything the app ships are in [`licenses/`](licenses/) and in the app under
