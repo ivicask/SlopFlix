@@ -119,7 +119,7 @@ internal class SubtitleAutoSync(
     }
 
     private fun say(text: String) {
-        Log.i(TAG, "Status: $text")
+        Log.d(TAG, "Status: $text")
         status(text)
     }
 
@@ -140,18 +140,19 @@ internal class SubtitleAutoSync(
         val cpu = (Debug.threadCpuTimeNanos() - cpu0) / 1_000_000
         val heap = (Debug.getNativeHeapAllocatedSize() - heap0) / 1024
         val rt = Runtime.getRuntime()
-        Log.i(TAG, "Read ${start.roundToInt()} s +${length.toInt()} s: ${if (mask != null) "ok" else "failed"} in $wall ms, CPU $cpu ms, " +
+        Log.d(TAG, "Read ${start.roundToInt()} s +${length.toInt()} s: ${if (mask != null) "ok" else "failed"} in $wall ms, CPU $cpu ms, " +
             "native heap ${if (heap >= 0) "+" else ""}$heap KB (now ${Debug.getNativeHeapAllocatedSize() / 1048576} MB), " +
             "app heap ${(rt.totalMemory() - rt.freeMemory()) / 1048576} MB; ${SpeechReader.info()}")
         if (stopped) return
+        if (mask == null) Log.w(TAG, "Read failed: ${SpeechReader.info()}")
         if (mask == null) return say("Audio read failed: ${SpeechReader.info().substringAfter("error ").take(60)}")
         val cpuFit0 = Debug.threadCpuTimeNanos()
-        windows += Window(start, mask, scoresOf(start, mask)).also { Log.i(TAG, "Read alone: z ${String.format(java.util.Locale.ROOT, "%.1f", it.ownZ)}" + if (it.ownZ < MIN_READ_Z) ", no usable talk: left out" else "") }
+        windows += Window(start, mask, scoresOf(start, mask)).also { Log.d(TAG, "Read alone: z ${String.format(java.util.Locale.ROOT, "%.1f", it.ownZ)}" + if (it.ownZ < MIN_READ_Z) ", no usable talk: left out" else "") }
         // Only the last reads count: subtitles made for another cut are off by different amounts scene by scene.
         while (windows.size > RECENT_READS) windows.removeAt(0)
         reads++
         fit(at)
-        Log.i(TAG, "Scoring and fit took ${(Debug.threadCpuTimeNanos() - cpuFit0) / 1_000_000} ms CPU (read $reads)")
+        Log.d(TAG, "Scoring and fit took ${(Debug.threadCpuTimeNanos() - cpuFit0) / 1_000_000} ms CPU (read $reads)")
     }
 
     // ---- Matching ----
@@ -235,15 +236,22 @@ internal class SubtitleAutoSync(
         }
         val steady = if (!locked) agree(3, 3.0, 0.5) else agree(2, 2.5, 0.2)
         val sure = lines >= MIN_LINES && ((z >= MIN_Z && margin >= MIN_MARGIN) || steady)
-        Log.i(TAG, "Fit at ${p.roundToInt()} s: ratio ${RATIO_NAMES[bestI]}, offset ${fmt(b)} s -> delay here ${fmt(delay)} s; " +
+        Log.d(TAG, "Fit at ${p.roundToInt()} s: ratio ${RATIO_NAMES[bestI]}, offset ${fmt(b)} s -> delay here ${fmt(delay)} s; " +
             "z ${String.format(java.util.Locale.ROOT, "%.1f", z)}, margin ${String.format(java.util.Locale.ROOT, "%.1f", margin)} (next best ${fmt(rivalDelay)} s), $lines lines heard; ${if (sure) (if (steady) "sure (steady)" else "sure") else "not sure"}")
-        // Before the first lock, a clear enough best (z ≥ 3, ahead by 0.4) is shown at once as likely: tested on
-        // real audio, the best of a 2-minute read was right in 17 of 18 cases, and no likely one was wrong.
+        // Before the first lock, a clear enough best (z ≥ 2.5, ahead by 0.8) is shown at once as likely: tested on
+        // real audio (2-minute reads every 20 s of an episode, two subtitles), it showed as many as z ≥ 3 / 0.4 with
+        // fewer wrong, and caught the last talk before the credits that z ≥ 3 left unsynced.
         val likely = !locked && lines >= MIN_LINES && z >= LIKELY_Z && margin >= LIKELY_MARGIN
         if (!sure) {
             if (likely) {
                 model = r to refine(r, b)
                 Log.i(TAG, "Likely: ${fmt(delay)} s, checking")
+                // Kept too, so a film left before it was sure reopens with it; a sure delay here replaces it.
+                if (memory.none { abs(it.first - p) <= 45.0 }) {
+                    val ms = (delayAt(p, r, model!!.second) * 1000).roundToInt()
+                    memory += p to ms
+                    onLocked(p, ms)
+                }
             } else if (!locked) {
                 // No number while unsure: a guess from a stretch without talk looks like a wrong delay.
                 say(if (lines < MIN_LINES) "Listening… (little talk here, $lines lines)" else "Listening… (not sure yet, read $reads)")
@@ -302,7 +310,9 @@ internal class SubtitleAutoSync(
         val ratio = RATIO_NAMES[RATIOS.indices.first { RATIOS[it] == r }]
         say("Delay ${fmt(ms / 1000.0)} s" + (if (r != 1.0) " (fps $ratio)" else "") +
             if (how == "remembered") " (remembered)" else if (!locked) " (likely, checking)" else "")
-        Log.i(TAG, "Applied ${ms} ms at ${p.roundToInt()} s, $how" + if (last != null) " (was $last ms)" else "")
+        // Small follow-up steps (a drift followed) only with Debug logging; the first and big changes always.
+        val line = "Applied ${ms} ms at ${p.roundToInt()} s, $how" + if (last != null) " (was $last ms)" else ""
+        if (last == null || abs(ms - last) >= 500) Log.i(TAG, line) else Log.d(TAG, line)
     }
 
     // ---- The subtitle file ----
@@ -377,8 +387,8 @@ internal class SubtitleAutoSync(
         private const val UNSURE_EVERY_MS = 30_000L
         private const val MIN_READ_Z = 2.0
         private const val FIRST_WINDOW_S = 120.0
-        private const val LIKELY_Z = 3.0
-        private const val LIKELY_MARGIN = 0.4
+        private const val LIKELY_Z = 2.5
+        private const val LIKELY_MARGIN = 0.8
         private const val SURE_EVERY_MS = 90_000L
         private const val RECENT_READS = 3
         private const val STEER_MS = 2_000L

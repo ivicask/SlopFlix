@@ -576,6 +576,11 @@ data class EngineState(
      * minutes older than the end, which the read-ahead plays out.
      */
     val transportFault: Boolean = false,
+    /**
+     * With [transportFault]: the player stopped because the app left the screen (the box's Home), not the network;
+     * the film reopens where it was, paused, for the viewer to go on when they're back.
+     */
+    val screenLost: Boolean = false,
     /** mpv `file-size` of the current file: the bytes the transport holds the stream to; null for a stream without one. */
     val fileSizeBytes: Long? = null,
     /** mpv `file-format` of the current file, lavf's demuxer names ("matroska,webm", "hls"); null until it opened. */

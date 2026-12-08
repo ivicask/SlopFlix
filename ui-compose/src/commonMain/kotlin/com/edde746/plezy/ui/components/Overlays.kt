@@ -710,6 +710,8 @@ fun PlezySheet(
     contentTitle: Boolean = false,
     header: (@Composable RowScope.() -> Unit)? = null,
     dockInLandscape: Boolean = false,
+    /** A small see-through bar at the top instead of a sheet, with nothing dimmed: for a page that adjusts what shows behind it. */
+    compact: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shown = remember { MutableTransitionState(false) }
@@ -725,7 +727,7 @@ fun PlezySheet(
     if (closing && focus.held && host != null) SideEffect { host.closed(focus.opener, held = true) }
     if (!visible && !shown.currentState && shown.isIdle) return
     HostedOverlay { isTop, pass ->
-        SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, content)
+        SheetFrame(shown, focus, onDismiss, onBack, modifier, title, contentTitle, label, header, dockInLandscape, initialFocus, probe, bottom, isTop, pass, compact, content)
     }
     DisposableEffect(host) {
         onDispose {
@@ -754,6 +756,7 @@ private fun SheetFrame(
     bottom: Boolean,
     isTop: () -> Boolean,
     pass: OverlayPass,
+    compact: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val layout = LocalWindowLayout.current
@@ -776,7 +779,8 @@ private fun SheetFrame(
     val after = with(density) { (if (direction == LayoutDirection.Ltr) insets.getRight(this, direction) else insets.getLeft(this, direction)).toDp() }
     BoxWithConstraints(Modifier.fillMaxSize().beyond(WindowInsets.appArea)) {
         transition.AnimatedVisibility(visible = { it }, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
-            Box(Modifier.fillMaxSize().background(PlezyColors.Scrim).pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
+            // A compact bar dims nothing (what it adjusts shows behind it); a tap beside it still closes it.
+            Box(Modifier.fillMaxSize().then(if (compact) Modifier else Modifier.background(PlezyColors.Scrim)).pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
         }
         val trap = Modifier
             // Clicks on the sheet stay on it; directional and Tab moves never leave it while it is open and on top. Once
@@ -800,7 +804,24 @@ private fun SheetFrame(
         // A handheld on its side: the bottom sheet would leave the list the part of a short screen under its handle and
         // header, so the sheet docks along the right edge at full height instead (Material's side sheet).
         val handheldDock = dockInLandscape && layout.formFactor == FormFactor.HANDHELD && maxWidth > maxHeight
-        if (layout.formFactor == FormFactor.DESKTOP || tv && !bottom || handheldDock) {
+        if (compact) {
+            transition.AnimatedVisibility(
+                visible = { it },
+                modifier = Modifier.align(Alignment.TopCenter),
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(200)),
+            ) {
+                Box(
+                    modifier
+                        .padding(top = (if (tv) TvSafeVertical else 16.dp) + above, start = clear, end = clear)
+                        .then(trap)
+                        .background(PlezyColors.Surface.copy(alpha = 0.55f), RoundedCornerShape(28.dp))
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                ) {
+                    Column { ForPass(pass) { content() } }
+                }
+            }
+        } else if (layout.formFactor == FormFactor.DESKTOP || tv && !bottom || handheldDock) {
             transition.AnimatedVisibility(
                 visible = { it },
                 modifier = Modifier.align(Alignment.CenterEnd),
