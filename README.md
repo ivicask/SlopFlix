@@ -6,6 +6,7 @@ open in any browser.
 
 <p>
   <a href="#download"><b>Download</b></a> ·
+  <a href="#why-slopflix-exists">Why</a> ·
   <a href="#built-for-speed">Speed</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#what-slopflix-adds">What's new</a> ·
@@ -24,6 +25,13 @@ open in any browser.
 
 > SlopFlix is an independent fork of [Plezy](https://github.com/edde746/plezy) by edde746. It is **not** made,
 > endorsed or supported by the Plezy project or by Nova Video Player, so please don't report SlopFlix problems to them.
+
+## Why SlopFlix exists
+
+On a **Homatics Box 4K V2**, after about 20 minutes of playback the picture began to stutter while the sound played on,
+in both the official Plex app and Plezy. SlopFlix started as a diagnostics build of Plezy to find out why, with logs
+and a web page to collect them (now the [web remote](#the-web-remote)), and grew into its own app when the
+[Nova Video Player](https://github.com/nova-video-player/aos-AVP) engine replaced mpv.
 
 ## Built for speed
 

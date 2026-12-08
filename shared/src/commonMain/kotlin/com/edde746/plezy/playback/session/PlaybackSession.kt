@@ -207,7 +207,7 @@ class PlaybackSession(
     }
     private val firstFrame = FirstFrameGate()
     private val latch = CompletionLatch()
-    private val eofRecovery = SpuriousEofRecovery(scope, { at -> recover(at) }) {
+    private val eofRecovery = SpuriousEofRecovery(scope, { at -> recover(at) }, beforeAutoRetry = { updateInfo { it.copy(failure = null) } }) {
         fail(PlaybackFailure.Engine(EngineError("the stream was interrupted", kind = EngineErrorKind.CUT_SHORT)))
     }
     private val watchdog = Http503Watchdog(scope) { onOpenFailure(FailureCause.SERVER_HTTP_503, EngineError("HTTP 503 for the whole open", 503, EngineErrorKind.OPEN)) }

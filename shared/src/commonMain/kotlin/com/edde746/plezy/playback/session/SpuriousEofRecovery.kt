@@ -2,7 +2,14 @@ package com.edde746.plezy.playback.session
 
 import com.edde746.plezy.log.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** How an in-place reload of the video ended. */
 enum class ReloadOutcome {
@@ -60,17 +67,24 @@ data class EofReport(
  * A dying stream reloads in place at the position ([reload]: a fresh resolve, tracks kept, nothing shown) up to
  * [MAX_ATTEMPTS] times; [PROGRESS_RESET_MILLIS] of playback past the recovery point, or another item ([resetBudget]),
  * gives the budget back. Spent or failed, playback parks ([parked]; [onParked] tells the viewer, nothing exits): the
- * viewer's play or seek, or the server coming back, [retry] without spending the budget. A session the server stopped
- * parks at once: rebuilding it would open a session behind the admin's stop. The caller lets live, local and in-reload
- * ends go to their own handling first.
+ * viewer's play or seek, or the server coming back, [retry] without spending the budget. Parked, it also retries by
+ * itself for [AUTO_RETRY_WINDOW] ([AUTO_RETRY_DELAYS] apart; [beforeAutoRetry] clears what the viewer sees), so a
+ * network that went down or changed resumes the video the moment the server answers again. A session the server
+ * stopped parks at once and for good: rebuilding it would open a session behind the admin's stop. The caller lets live,
+ * local and in-reload ends go to their own handling first.
  */
 class SpuriousEofRecovery(
     private val scope: CoroutineScope,
     private val reload: suspend (resumeAtSeconds: Double) -> ReloadOutcome,
+    private val beforeAutoRetry: () -> Unit = {},
     private val onParked: () -> Unit,
 ) {
     private var attempts = 0
     private var baselineMillis: Long? = null
+    private var resumeMillis = 0L
+    private var parkedSince: TimeMark? = null
+    private var autoRetries = 0
+    private var autoRetry: Job? = null
 
     var parked: Boolean = false
         private set
@@ -78,6 +92,7 @@ class SpuriousEofRecovery(
     /** A fresh stream opened: no longer parked. */
     fun clearPark() {
         parked = false
+        stopAutoRetry()
     }
 
     /** Another item: a fresh budget. */
@@ -104,9 +119,10 @@ class SpuriousEofRecovery(
             Log.i(TAG) { "end at ${eof.positionMillis} ms short of the duration with no transport fault on a sized ${eof.fileFormat} file: its own end" }
             return false
         }
+        resumeMillis = eof.positionMillis
         if (eof.serverStopped) {
             Log.i(TAG) { "end at ${eof.positionMillis} ms after the server stopped the session: parked" }
-            park()
+            park(autoRetry = false)
             return true
         }
         Log.w(TAG) { "the stream died at ${eof.positionMillis} ms (transport fault ${eof.transportFault}, transcoding ${eof.transcoding}): recovery ${attempts + 1}/$MAX_ATTEMPTS" }
@@ -122,18 +138,54 @@ class SpuriousEofRecovery(
 
     /** Rebuilds the parked stream at [resumeAtSeconds]: the viewer's play or seek, or the server back online. */
     fun retry(resumeAtSeconds: Double) {
+        autoRetry?.cancel()
+        autoRetry = null
+        resumeMillis = (resumeAtSeconds * 1000).toLong()
         parked = false
         scope.launch { if (reload(resumeAtSeconds) == ReloadOutcome.FAILED) park() }
     }
 
-    private fun park() {
+    private fun park(autoRetry: Boolean = true) {
         parked = true
         onParked()
+        if (autoRetry) scheduleAutoRetry()
+    }
+
+    private fun scheduleAutoRetry() {
+        val since = parkedSince ?: TimeSource.Monotonic.markNow().also { parkedSince = it }
+        if (since.elapsedNow() >= AUTO_RETRY_WINDOW) {
+            Log.w(TAG) { "the stream stayed down for ${AUTO_RETRY_WINDOW.inWholeMinutes} min: no more retries by itself" }
+            return
+        }
+        val wait = AUTO_RETRY_DELAYS[minOf(autoRetries, AUTO_RETRY_DELAYS.lastIndex)]
+        autoRetries++
+        autoRetry?.cancel()
+        autoRetry = scope.launch {
+            delay(wait)
+            if (!parked) return@launch
+            Log.i(TAG) { "retry $autoRetries by itself at ${resumeMillis} ms" }
+            beforeAutoRetry()
+            parked = false
+            if (reload(resumeMillis / 1000.0) == ReloadOutcome.FAILED) park()
+        }
+    }
+
+    private fun stopAutoRetry() {
+        autoRetry?.cancel()
+        autoRetry = null
+        parkedSince = null
+        autoRetries = 0
     }
 
     companion object {
         const val MAX_ATTEMPTS = 2
         const val PROGRESS_RESET_MILLIS = 30_000L
+
+        /** How long a parked stream keeps retrying by itself. */
+        val AUTO_RETRY_WINDOW: Duration = 5.minutes
+
+        /** The waits between those retries; the last repeats. */
+        val AUTO_RETRY_DELAYS: List<Duration> = listOf(3.seconds, 5.seconds, 10.seconds, 15.seconds, 30.seconds)
         private const val TAG = "eof-recovery"
     }
 }
