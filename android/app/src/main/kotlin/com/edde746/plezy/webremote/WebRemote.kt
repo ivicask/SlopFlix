@@ -1,6 +1,8 @@
 package com.edde746.plezy.webremote
 
 import android.app.ActivityManager
+import android.content.Context
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -287,6 +289,8 @@ internal class WebRemote(private val application: PlezyApplication, private val 
                 }
                 "POST /api/nova" -> Response.json(JSONObject().put("changed", org.json.JSONArray(NovaSettings.update(body))).put("settings", NovaSettings.toJson()))
                 "POST /api/player" -> ok { playerCommand(body) }
+                "GET /api/volume" -> Response.json(volume())
+                "POST /api/volume" -> Response.json(setVolume(body))
                 "POST /api/key" -> ok { key(body.getString("key")) }
                 "POST /api/text" -> ok { type(body.getString("text")) }
                 else -> Response.error(404, "Not found")
@@ -489,6 +493,7 @@ internal class WebRemote(private val application: PlezyApplication, private val 
             (d["position"] as? Double)?.let { json.put("pos", it) }
             (d["duration"] as? Double)?.let { json.put("dur", it) }
             json.put("subDelay", d["subDelay"]).put("audioDelay", d["audioDelay"])
+            json.put("autoSync", WebRemoteInfo.subtitleAutoSync.value).put("autoSyncStatus", WebRemoteInfo.subtitleAutoSyncStatus.value)
             json.put("pulse", NovaSettings.bool(NovaSettings.KEY_PULSE)).put("hwdec", d["decoder"]).put("vo", "nova (video plane)")
             json.put("nova", JSONObject(d))
         }
@@ -497,6 +502,10 @@ internal class WebRemote(private val application: PlezyApplication, private val 
 
     private fun playerCommand(body: JSONObject) {
         if (body.getString("cmd") == "info") return togglePlaybackInfo()
+        if (body.getString("cmd") == "autoSync") {
+            WebRemoteInfo.subtitleAutoSync.value = body.optBoolean("value", !WebRemoteInfo.subtitleAutoSync.value)
+            return
+        }
         fun number() = body.getDouble("value")
         fun trackId(): Long? = if (body.isNull("value")) null else body.getLong("value")
         val command: PlayerCommand = when (val name = body.getString("cmd")) {
@@ -556,6 +565,25 @@ internal class WebRemote(private val application: PlezyApplication, private val 
                 )
             }
         }
+    }
+
+    private val audio get() = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    /** The box's media volume. `fixed`: its HDMI output has no volume of its own; steps go to the TV over HDMI-CEC, if it takes them. */
+    private fun volume(): JSONObject = JSONObject().put("vol", audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+        .put("max", audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).put("muted", audio.isStreamMute(AudioManager.STREAM_MUSIC))
+        .put("fixed", audio.isVolumeFixed)
+
+    /** `by`: +1/-1 steps; `mute`: toggle. Shown on the TV with the system's own volume bar. */
+    private fun setVolume(body: JSONObject): JSONObject {
+        val direction = when {
+            body.optBoolean("mute") -> AudioManager.ADJUST_TOGGLE_MUTE
+            body.optInt("by") > 0 -> AudioManager.ADJUST_RAISE
+            body.optInt("by") < 0 -> AudioManager.ADJUST_LOWER
+            else -> AudioManager.ADJUST_SAME
+        }
+        onMain { audio.adjustSuggestedStreamVolume(direction, AudioManager.STREAM_MUSIC, AudioManager.FLAG_SHOW_UI) }
+        return volume()
     }
 
     /** Types [text] into what has the focus (a search field), as a keyboard would. */

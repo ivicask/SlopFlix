@@ -414,6 +414,7 @@ private fun PlayerMenuContent(
                     ) { onCommand(PlayerCommand.OpenMenu(PlayerMenu.SUBTITLE_SEARCH)) }
                 }
                 DelayEntry(state.subtitleDelay, onCommand)
+                AutoSyncEntry()
                 SubtitleLookEntry(onCommand)
             }
         }
@@ -991,6 +992,22 @@ internal fun PageEntry(icon: ImageVector?, label: String, value: String, modifie
             )
         }
     }
+}
+
+/** The subtitles menu's experimental auto-sync switch, with what it last found under it while on. */
+@Composable
+private fun AutoSyncEntry() {
+    val on by com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSync.collectAsState()
+    val status by com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSyncStatus.collectAsState()
+    OptionSwitch(
+        PlezyIcons.Subtitles,
+        "Auto-sync (experimental)",
+        on,
+        adjustedProbe = null,
+        onToggle = { com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSync.value = !on },
+        modifier = Modifier.layoutProbe("player.menu.autosync"),
+        detail = status.takeIf { on && it.isNotEmpty() },
+    )
 }
 
 /** The subtitles menu's Size and position entry, with the current size and position, opening its page. */

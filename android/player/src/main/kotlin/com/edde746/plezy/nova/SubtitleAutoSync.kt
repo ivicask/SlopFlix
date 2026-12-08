@@ -1,0 +1,361 @@
+package com.edde746.plezy.nova
+
+import android.os.Debug
+import android.os.Process
+import android.os.SystemClock
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * Experimental subtitle auto-sync: compares speech in the film's audio with the subtitle file's line times and steers
+ * the subtitle delay while the film plays.
+ *
+ * How, without knowing what is said: only *when* people talk. A minute of dialogue has its own rhythm of talk and
+ * pauses, and the subtitle lines' times have the same one; the matcher slides one over the other to where they agree.
+ *
+ * The audio is read a minute at a time at the playhead ([SpeechReader], its own connection): every 60 s until sure,
+ * every 90 s after. Each read scores every hypothesis "the subtitles' times t show at r·t + b": r among the usual
+ * frame-rate mix-ups (subtitles timed for 25 fps on a 23.976 fps film...), b the offset within ±60 s; speech and
+ * subtitle lines are ±1 per 100 ms and the score is their agreement. The last 3 reads' scores are summed: subtitles
+ * made for another cut are off by different amounts scene by scene, so older reads would hold it back. Sure: the best
+ * stands out (z ≥ 5, ahead by 1.5 standard deviations of any hypothesis giving a delay here more than 1 s away), or
+ * the same delay here won 3 fits in a row (2 to follow a change once locked). Then refined at 20 ms, and the delay it
+ * gives at the playhead, p − (p − b)/r, goes to the player every 2 s. Tested against real audio on a stepped and a
+ * synced subtitle file and their deliberately broken copies (shifted, PAL-drifted).
+ *
+ * Everything it does goes to the log under AutoSync: each read's time, CPU, memory and bytes, and each fit.
+ */
+internal class SubtitleAutoSync(
+    private val url: String,
+    private val headers: Map<String, String>,
+    private val audioIndex: Int,
+    private val subtitlePath: String,
+    /** Delays learned before for this film and subtitle ([AutoSyncMemory]): (position s, delay ms). */
+    remembered: List<Pair<Double, Int>>,
+    /** A delay locked on at a position, to remember. */
+    private val onLocked: (position: Double, ms: Int) -> Unit,
+    private val position: () -> Double,
+    private val playing: () -> Boolean,
+    /** The delay to show the subtitles with, ms, positive later; null: none (the viewer's own). */
+    private val apply: (Int?) -> Unit,
+    private val status: (String) -> Unit,
+) {
+    @Volatile private var stopped = false
+    private val thread = Thread({ run() }, "subtitle-autosync")
+
+    fun start() { thread.start() }
+
+    fun stop() {
+        stopped = true
+        SpeechReader.abort()
+        thread.interrupt()
+    }
+
+    /** One read: where, its speech mask, and its agreement with every hypothesis (ratio × offset). */
+    private class Window(val start: Double, val mask: ByteArray, val scores: Array<DoubleArray>)
+
+    /** One fit: the best hypothesis of the last reads and how clearly it won. */
+    private class Pick(val r: Double, val b: Double, val z: Double, val margin: Double)
+
+    private lateinit var cueMask: ByteArray        // the subtitle file's lines, 1 per 20 ms of its own time
+    private lateinit var cueStarts: DoubleArray
+    private val windows = ArrayList<Window>()
+    private var model: Pair<Double, Double>? = null  // r, b
+    private var applied: Int? = null
+    private val recent = ArrayList<Pick>()
+    private var reads = 0
+    private val memory = remembered.toMutableList()
+    private var lastSurePos: Double? = null
+
+    private fun run() {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+        try {
+            if (!SpeechReader.available) return say("Speech reader missing from this build")
+            val cues = parseCues(File(subtitlePath))
+            if (cues.size < 6) return say("Too few lines in the subtitle file (${cues.size})")
+            buildCueMask(cues)
+            Log.i(TAG, "Started: ${cues.size} lines, ${File(subtitlePath).extension} file, audio track ${audioIndex + 1}")
+            if (memory.isNotEmpty()) {
+                Log.i(TAG, "Remembered ${memory.size} delays for this film and subtitle: " + memory.joinToString { "${it.first.roundToInt()} s ${it.second} ms" })
+                say("Remembered (${memory.size} points), listening…")
+            } else {
+                say("Listening…")
+            }
+            var lastRead = 0L
+            var lastSteer = 0L
+            while (!stopped) {
+                val now = SystemClock.elapsedRealtime()
+                val every = if (model == null) UNSURE_EVERY_MS else SURE_EVERY_MS
+                if (playing() && (lastRead == 0L || now - lastRead >= every)) {
+                    lastRead = now
+                    readAt(position())
+                }
+                if (now - lastSteer >= STEER_MS) {
+                    lastSteer = now
+                    steer()
+                }
+                Thread.sleep(500)
+            }
+        } catch (_: InterruptedException) {
+        } catch (t: Throwable) {
+            Log.w(TAG, "Stopped by an error: $t")
+            say("Stopped: ${t.message ?: t}")
+        } finally {
+            Log.i(TAG, "Stopped after $reads reads")
+        }
+    }
+
+    private fun say(text: String) {
+        Log.i(TAG, "Status: $text")
+        status(text)
+    }
+
+    // ---- Reading the audio ----
+
+    private fun readAt(at: Double) {
+        val start = maxOf(0.0, at)
+        if (windows.takeLast(RECENT_READS).any { abs(it.start - start) < WINDOW_S / 2 }) return
+        val heap0 = Debug.getNativeHeapAllocatedSize()
+        val cpu0 = Debug.threadCpuTimeNanos()
+        val t0 = SystemClock.elapsedRealtime()
+        val mask = SpeechReader.read(url, headers, audioIndex, start, WINDOW_S, READ_LIMIT_MS)
+        val wall = SystemClock.elapsedRealtime() - t0
+        val cpu = (Debug.threadCpuTimeNanos() - cpu0) / 1_000_000
+        val heap = (Debug.getNativeHeapAllocatedSize() - heap0) / 1024
+        val rt = Runtime.getRuntime()
+        Log.i(TAG, "Read ${start.roundToInt()} s +${WINDOW_S.toInt()} s: ${if (mask != null) "ok" else "failed"} in $wall ms, CPU $cpu ms, " +
+            "native heap ${if (heap >= 0) "+" else ""}$heap KB (now ${Debug.getNativeHeapAllocatedSize() / 1048576} MB), " +
+            "app heap ${(rt.totalMemory() - rt.freeMemory()) / 1048576} MB; ${SpeechReader.info()}")
+        if (stopped) return
+        if (mask == null) return say("Audio read failed: ${SpeechReader.info().substringAfter("error ").take(60)}")
+        val cpuFit0 = Debug.threadCpuTimeNanos()
+        windows += Window(start, mask, scoresOf(start, mask))
+        // Only the last reads count: subtitles made for another cut are off by different amounts scene by scene.
+        while (windows.size > RECENT_READS) windows.removeAt(0)
+        reads++
+        fit(at)
+        Log.i(TAG, "Scoring and fit took ${(Debug.threadCpuTimeNanos() - cpuFit0) / 1_000_000} ms CPU (read $reads)")
+    }
+
+    // ---- Matching ----
+
+    private fun cueAt(fileSeconds: Double): Int {
+        val i = (fileSeconds / FRAME_S).toInt()
+        return if (fileSeconds >= 0 && i < cueMask.size && cueMask[i].toInt() != 0) 1 else -1
+    }
+
+    /** One read's agreement, per 100 ms, with every hypothesis. */
+    private fun scoresOf(start: Double, mask: ByteArray): Array<DoubleArray> {
+        val per = (BIN_S / FRAME_S).roundToInt()
+        val bins = mask.size / per
+        val speech = IntArray(bins) { k ->
+            var n = 0
+            for (f in k * per until (k + 1) * per) if (mask[f].toInt() != 0) n++
+            if (n * 2 >= per) 1 else -1
+        }
+        val scores = Array(RATIOS.size) { DoubleArray(SHIFTS) }
+        for ((i, r) in RATIOS.withIndex()) {
+            val row = scores[i]
+            for (j in 0 until SHIFTS) {
+                val b = shift(j)
+                var sum = 0
+                for (k in 0 until bins) {
+                    val v = start + (k + 0.5) * BIN_S
+                    sum += speech[k] * cueAt((v - b) / r)
+                }
+                row[j] = sum.toDouble()
+            }
+        }
+        return scores
+    }
+
+    private fun shift(j: Int) = -MAX_SHIFT_S + j * BIN_S
+
+    private fun delayAt(p: Double, r: Double, b: Double) = p - (p - b) / r
+
+    private fun fit(p: Double) {
+        val scores = Array(RATIOS.size) { i -> DoubleArray(SHIFTS) { j -> windows.sumOf { it.scores[i][j] } } }
+        var n = 0
+        var mean = 0.0
+        var m2 = 0.0
+        var bestI = 0
+        var bestJ = 0
+        for (i in RATIOS.indices) for (j in 0 until SHIFTS) {
+            val s = scores[i][j]
+            n++
+            val d = s - mean
+            mean += d / n
+            m2 += d * (s - mean)
+            if (s > scores[bestI][bestJ]) { bestI = i; bestJ = j }
+        }
+        val sd = sqrt(m2 / n).coerceAtLeast(1e-9)
+        val r = RATIOS[bestI]
+        val b = shift(bestJ)
+        val best = scores[bestI][bestJ]
+        val delay = delayAt(p, r, b)
+        // The best hypothesis that would show the subtitles here more than a second away from the best one's.
+        var rival = Double.NEGATIVE_INFINITY
+        var rivalDelay = 0.0
+        for (i in RATIOS.indices) for (j in 0 until SHIFTS) {
+            val d = delayAt(p, RATIOS[i], shift(j))
+            if (abs(d - delay) > 1.0 && scores[i][j] > rival) { rival = scores[i][j]; rivalDelay = d }
+        }
+        val z = (best - mean) / sd
+        val margin = (best - rival) / sd
+        val lines = cueStarts.count { t -> val v = r * t + b; windows.any { v >= it.start && v < it.start + WINDOW_S } }
+        // Sure: a clear winner, or the same delay here (within 0.3 s) won the last fits, 3 of them before the first
+        // lock, 2 to follow a change after it.
+        recent += Pick(r, b, z, margin)
+        if (recent.size > 3) recent.removeAt(0)
+        fun agree(n: Int, minZ: Double, minMargin: Double): Boolean {
+            if (recent.size < n) return false
+            val last = recent.takeLast(n)
+            val ds = last.map { delayAt(p, it.r, it.b) }
+            return ds.max() - ds.min() <= 0.3 && last.all { it.z >= minZ && it.margin >= minMargin }
+        }
+        val steady = if (model == null) agree(3, 3.0, 0.5) else agree(2, 2.5, 0.2)
+        val sure = lines >= MIN_LINES && ((z >= MIN_Z && margin >= MIN_MARGIN) || steady)
+        Log.i(TAG, "Fit at ${p.roundToInt()} s: ratio ${RATIO_NAMES[bestI]}, offset ${fmt(b)} s -> delay here ${fmt(delay)} s; " +
+            "z ${String.format(java.util.Locale.ROOT, "%.1f", z)}, margin ${String.format(java.util.Locale.ROOT, "%.1f", margin)} (next best ${fmt(rivalDelay)} s), $lines lines heard; ${if (sure) (if (steady) "sure (steady)" else "sure") else "not sure"}")
+        if (!sure) {
+            if (model == null) say("Not sure yet: ${fmt(delay)} s? (read $reads)")
+            return
+        }
+        val fine = refine(r, b)
+        model = r to fine
+        lastSurePos = p
+        val lockedMs = (delayAt(p, r, fine) * 1000).roundToInt()
+        memory.removeAll { abs(it.first - p) <= 45.0 }
+        memory += p to lockedMs
+        onLocked(p, lockedMs)
+        Log.i(TAG, "Model: subtitle time t shows at ${RATIO_NAMES[bestI]}·t ${fmt(fine)} s (refined from ${fmt(b)} s)")
+    }
+
+    /** The offset at 20 ms within ±0.2 s of [b], scored on every read's speech frames. */
+    private fun refine(r: Double, b: Double): Double {
+        var bestB = b
+        var bestScore = Int.MIN_VALUE
+        var step = -10
+        while (step <= 10) {
+            val bb = b + step * FRAME_S
+            var sum = 0
+            for (w in windows) for (f in w.mask.indices) {
+                val v = w.start + (f + 0.5) * FRAME_S
+                sum += (if (w.mask[f].toInt() != 0) 1 else -1) * cueAt((v - bb) / r)
+            }
+            if (sum > bestScore) { bestScore = sum; bestB = bb }
+            step++
+        }
+        return bestB
+    }
+
+    /**
+     * The delay for the playhead: the live fit while it was sure within 2 minutes of here; else what was learned
+     * within 90 s of here (resumed, sought, or a part whose step the live fit hasn't followed yet); else the live fit.
+     */
+    private fun steer() {
+        val p = position()
+        val live = model
+        val fresh = live != null && lastSurePos.let { it != null && abs(p - it) <= 120.0 }
+        val near = memory.minByOrNull { abs(it.first - p) }?.takeIf { abs(it.first - p) <= 90.0 }
+        val (ms, how) = when {
+            fresh -> (delayAt(p, live!!.first, live.second) * 1000).roundToInt() to "live"
+            near != null -> near.second to "remembered"
+            live != null -> (delayAt(p, live.first, live.second) * 1000).roundToInt() to "live"
+            else -> return
+        }
+        val last = applied
+        if (last != null && abs(ms - last) < MIN_STEP_MS) return
+        applied = ms
+        apply(ms)
+        val r = if (how == "live") live!!.first else 1.0
+        val ratio = RATIO_NAMES[RATIOS.indices.first { RATIOS[it] == r }]
+        say("Delay ${fmt(ms / 1000.0)} s" + (if (r != 1.0) " (fps $ratio)" else "") + if (how == "remembered") " (remembered)" else "")
+        Log.i(TAG, "Applied ${ms} ms at ${p.roundToInt()} s, $how" + if (last != null) " (was $last ms)" else "")
+    }
+
+    // ---- The subtitle file ----
+
+    private class Cue(val start: Double, val end: Double)
+
+    private fun buildCueMask(cues: List<Cue>) {
+        val end = cues.maxOf { it.end } + 1.0
+        cueMask = ByteArray((end / FRAME_S).toInt() + 1)
+        for (c in cues) {
+            val a = (c.start / FRAME_S).toInt().coerceAtLeast(0)
+            val z = (c.end / FRAME_S).toInt().coerceAtMost(cueMask.size - 1)
+            for (i in a..z) cueMask[i] = 1
+        }
+        cueStarts = DoubleArray(cues.size) { cues[it].start }
+    }
+
+    /** SRT, WebVTT and ASS/SSA lines; lines of only sound notes ([door closes], ♪ ...) and empty ones left out. */
+    private fun parseCues(file: File): List<Cue> {
+        val text = file.readText(Charsets.UTF_8)
+        val out = ArrayList<Cue>()
+        val ass = text.contains("[Events]")
+        if (ass) {
+            for (line in text.lineSequence()) {
+                if (!line.startsWith("Dialogue:")) continue
+                val parts = line.substringAfter(':').split(',', limit = 10)
+                if (parts.size < 10) continue
+                val a = assTime(parts[1].trim()) ?: continue
+                val z = assTime(parts[2].trim()) ?: continue
+                if (spoken(parts[9].replace(Regex("""\{[^}]*\}"""), "").replace("\\N", " "))) out += Cue(a, z)
+            }
+        } else {
+            val blocks = text.replace("\r", "").split(Regex("\n\\s*\n"))
+            for (block in blocks) {
+                val lines = block.lines()
+                val at = lines.indexOfFirst { "-->" in it }
+                if (at < 0) continue
+                val (l, r) = lines[at].split("-->", limit = 2)
+                val a = srtTime(l.trim()) ?: continue
+                val z = srtTime(r.trim().substringBefore(' ')) ?: continue
+                if (spoken(lines.drop(at + 1).joinToString(" "))) out += Cue(a, z)
+            }
+        }
+        return out.filter { it.end > it.start }.sortedBy { it.start }
+    }
+
+    private fun spoken(raw: String): Boolean {
+        val t = raw.replace(Regex("<[^>]*>"), "").replace(Regex("""\[[^\]]*\]|\([^)]*\)"""), "").replace("♪", "").replace("♫", "").trim()
+        return t.any { it.isLetterOrDigit() }
+    }
+
+    private fun srtTime(s: String): Double? {
+        val m = Regex("""^(?:(\d+):)?(\d{1,2}):(\d{1,2})[,.](\d{1,3})$""").find(s) ?: return null
+        val (h, mi, se, ms) = m.destructured
+        return (h.ifEmpty { "0" }.toInt() * 3600 + mi.toInt() * 60 + se.toInt()) + ms.padEnd(3, '0').toInt() / 1000.0
+    }
+
+    private fun assTime(s: String): Double? {
+        val m = Regex("""^(\d+):(\d{1,2}):(\d{1,2})[.](\d{1,3})$""").find(s) ?: return null
+        val (h, mi, se, frac) = m.destructured
+        return h.toInt() * 3600 + mi.toInt() * 60 + se.toInt() + frac.toInt() / (if (frac.length == 2) 100.0 else if (frac.length == 1) 10.0 else 1000.0)
+    }
+
+    companion object {
+        private const val TAG = "AutoSync"
+        private const val FRAME_S = 0.02
+        private const val BIN_S = 0.1
+        private const val WINDOW_S = 60.0
+        private const val READ_LIMIT_MS = 45_000
+        private const val MAX_SHIFT_S = 60.0
+        private val SHIFTS = (2 * MAX_SHIFT_S / BIN_S).roundToInt() + 1
+        private const val UNSURE_EVERY_MS = 60_000L
+        private const val SURE_EVERY_MS = 90_000L
+        private const val RECENT_READS = 3
+        private const val STEER_MS = 2_000L
+        private const val MIN_STEP_MS = 40
+        private const val MIN_Z = 5.0
+        private const val MIN_MARGIN = 1.5
+        private const val MIN_LINES = 6
+        private val RATIOS = doubleArrayOf(1.0, 25 / 23.976, 23.976 / 25, 25 / 24.0, 24 / 25.0, 24 / 23.976, 23.976 / 24)
+        private val RATIO_NAMES = arrayOf("1", "25/23.976", "23.976/25", "25/24", "24/25", "24/23.976", "23.976/24")
+
+        private fun fmt(s: Double) = (if (s >= 0) "+" else "−") + String.format(java.util.Locale.ROOT, "%.2f", abs(s))
+    }
+}

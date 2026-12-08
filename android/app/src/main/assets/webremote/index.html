@@ -192,6 +192,7 @@ nav button.on svg{background:var(--card2)}
         <button class="b acc" id="pp" onclick="pc('toggle')">Pause</button>
         <button class="b" onclick="pc('seekBy',10)">+10s</button><button class="b" onclick="pc('seekBy',30)">+30s</button>
       </div>
+      <div class="btns" style="justify-content:center;margin-top:10px"><button class="b" onclick="vol(-1)">Vol &minus;</button><button class="b" onclick="vol(0)">Mute</button><button class="b" onclick="vol(1)">Vol +</button><span class="volv" style="align-self:center;color:var(--dim);font-size:13px"></span></div>
       <div class="btns" style="justify-content:center;margin-top:10px">
         <button class="b" onclick="pc('previousEpisode')">Prev episode</button><button class="b" onclick="pc('previousChapter')">Prev chapter</button>
         <button class="b" onclick="pc('nextChapter')">Next chapter</button><button class="b" onclick="pc('nextEpisode')">Next episode</button>
@@ -210,7 +211,7 @@ nav button.on svg{background:var(--card2)}
       <button class="b" onclick="pc('speed',0.75)">0.75x</button><button class="b" onclick="pc('speed',1)">1x</button><button class="b" onclick="pc('speed',1.25)">1.25x</button><button class="b" onclick="pc('speed',1.5)">1.5x</button>
     </div>
     <div class="look sync" style="margin-top:12px">
-      <div class="box"><small>Subtitle sync</small><div class="btns" style="justify-content:center;flex-wrap:nowrap"><button class="b" aria-label="Subtitles earlier" onclick="pc('subtitleDelay',-0.1)">&minus;0.1s</button><button class="b" id="subDly" onclick="resetDelay('subtitleDelay','subDelay')">0.0s</button><button class="b" aria-label="Subtitles later" onclick="pc('subtitleDelay',0.1)">+0.1s</button></div><small style="margin-top:6px">middle button resets to 0</small></div>
+      <div class="box"><small>Subtitle sync</small><div class="btns" style="justify-content:center;flex-wrap:nowrap"><button class="b" aria-label="Subtitles earlier" onclick="pc('subtitleDelay',-0.1)">&minus;0.1s</button><button class="b" id="subDly" onclick="resetDelay('subtitleDelay','subDelay')">0.0s</button><button class="b" aria-label="Subtitles later" onclick="pc('subtitleDelay',0.1)">+0.1s</button></div><small style="margin-top:6px">middle button resets to 0</small><button class="b" id="autoSync" style="margin-top:8px" onclick="pc('autoSync',!(player&&player.autoSync))">Auto-sync: off</button><small id="autoSyncNote" style="margin-top:4px"></small></div>
       <div class="box"><small>Audio sync</small><div class="btns" style="justify-content:center;flex-wrap:nowrap"><button class="b" aria-label="Audio earlier" onclick="pc('audioDelay',-0.05)">&minus;50ms</button><button class="b" id="audDly" onclick="resetDelay('audioDelay','audioDelay')">0ms</button><button class="b" aria-label="Audio later" onclick="pc('audioDelay',0.05)">+50ms</button></div><small style="margin-top:6px">middle button resets to 0</small></div>
     </div></div>
   </div>
@@ -232,6 +233,7 @@ nav button.on svg{background:var(--card2)}
       <button class="b" onclick="key('rewind')">&#9194;</button><button class="b" onclick="key('down')">&#9660;</button><button class="b" onclick="key('forward')">&#9193;</button>
       <button class="b" onclick="key('previous')">&#9198;</button><button class="b" onclick="key('playpause')">&#9199;</button><button class="b" onclick="key('next')">&#9197;</button>
     </div>
+    <div class="btns" style="justify-content:center;margin-top:10px"><button class="b" onclick="vol(-1)">Vol &minus;</button><button class="b" onclick="vol(0)">Mute</button><button class="b" onclick="vol(1)">Vol +</button><span class="volv" style="align-self:center;color:var(--dim);font-size:13px"></span></div>
   </div>
   <div class="card pad">
     <input type="text" id="typed" placeholder="Type into the focused field on the TV (search)">
@@ -400,6 +402,8 @@ let player=null,seeking=false;
 function resetDelay(cmd,key){const v=player&&player[key];if(v)pc(cmd,-v)}
 function pc(cmd,value){guard(api('/api/player',{cmd:cmd,value:value===undefined?null:value}).then(()=>setTimeout(pollPlayer,300)))}
 function key(k){guard(api('/api/key',{key:k}))}
+function showVol(v){if(!v||v.vol===undefined)return;const t=v.fixed?'TV volume (HDMI-CEC)':(v.muted?'Muted':'Volume '+v.vol+'/'+v.max);document.querySelectorAll('.volv').forEach(e=>e.textContent=t)}
+function vol(by){guard(api('/api/volume',by?{by:by}:{mute:true}).then(showVol))}
 function sendText(){const t=$('typed').value;if(t)guard(api('/api/text',{text:t}).then(()=>{$('typed').value=''}))}
 $('seek').oninput=()=>{seeking=true};
 function seekTo(){if(player&&player.dur)pc('seekTo',$('seek').value/1000*player.dur);seeking=false}
@@ -410,7 +414,7 @@ async function pollPlayer(){if(tab!=='player')return;try{player=await api('/api/
   $('np').innerHTML='<b style="font-size:17px">'+esc(player.title)+'</b>'+(player.subtitle?'<br><span style="color:var(--dim)">'+esc(player.subtitle)+'</span>':'')+'<br><small style="color:var(--dim)">'+esc(player.status)+' · '+esc(player.speed)+'</small>';
   $('pp').textContent=player.paused?'Play':'Pause';$('pinfo').textContent='Playback info on TV: '+(player.info?'ON':'off');$('pinfo').classList.toggle('acc',!!player.info);$('pos').textContent=fmtT(player.pos);$('dur').textContent=fmtT(player.dur);
   if(!seeking&&player.dur)$('seek').value=Math.round(player.pos/player.dur*1000);
-  if(player.subDelay!==undefined)$('subDly').textContent=(player.subDelay>0?'+':'')+player.subDelay.toFixed(1)+'s';if(player.audioDelay!==undefined)$('audDly').textContent=(player.audioDelay>0?'+':'')+Math.round(player.audioDelay*1000)+'ms';$('aud').innerHTML=trackRows(player.audio,'audio');$('sub').innerHTML=trackRows(player.subs,'subtitle');renderSubSearch()}
+  if(player.autoSync!==undefined){$('autoSync').textContent='Auto-sync (experimental): '+(player.autoSync?'on':'off');$('autoSync').classList.toggle('acc',player.autoSync);$('autoSyncNote').textContent=player.autoSync?player.autoSyncStatus:''}if(player.subDelay!==undefined)$('subDly').textContent=(player.subDelay>0?'+':'')+player.subDelay.toFixed(1)+'s';if(player.audioDelay!==undefined)$('audDly').textContent=(player.audioDelay>0?'+':'')+Math.round(player.audioDelay*1000)+'ms';$('aud').innerHTML=trackRows(player.audio,'audio');$('sub').innerHTML=trackRows(player.subs,'subtitle');renderSubSearch()}
 let ssDone=false;
 function renderSubSearch(){const s=player.subSearch,host=$('ssearch');
   if(!s){host.innerHTML='<div class="row"><div class="t"><small>This server has no subtitle search for this video.</small></div></div>';return}
