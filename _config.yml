@@ -1,0 +1,9 @@
+# GitHub Pages: the README as the project's web page (https://ivicask.github.io/SlopFlix/).
+title: SlopFlix
+description: Fast Plex, Jellyfin and Emby player for Android TV boxes and phones. Smooth playback on boxes that stutter, subtitle auto-sync, and a browser remote.
+theme: jekyll-theme-cayman
+plugins:
+  - jekyll-seo-tag
+  - jekyll-sitemap
+include: [README.md, docs]
+exclude: [android, shared, ui-compose, gradle, scripts, tools, dev, build, licenses, TRADEMARKS.md, "*.kts", "*.json", "*.xcconfig", gradlew, gradlew.bat, readme-preview.html]
