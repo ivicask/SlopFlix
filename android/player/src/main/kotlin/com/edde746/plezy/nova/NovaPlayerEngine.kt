@@ -191,7 +191,15 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
             p.setOnPreparedListener { if (it === player) onPrepared(id) }
             p.setOnCompletionListener { if (it === player) publish { s -> s.copy(eof = true, buffering = false) } }
             p.setOnErrorListener { mp, code, qual, msg ->
-                if (mp === player) {
+                if (mp === player && prepared && code == IMediaPlayer.MEDIA_ERROR_VE_FILE_ERROR &&
+                    openedUrl?.startsWith("http", ignoreCase = true) == true
+                ) {
+                    // A network stream's read failed mid-film (a connection dropped, Wi-Fi to mobile data): Nova has no
+                    // reconnect, and played out what it had read first. Reported as mpv's early end with a transport
+                    // fault, so the session reopens the film where it was (SpuriousEofRecovery) instead of failing.
+                    Log.w(TAG, "Nova stream read failed ($code/$qual): early end, transport fault")
+                    publish { s -> s.copy(eof = true, transportFault = true, buffering = false) }
+                } else if (mp === player) {
                     Log.e(TAG, "Nova error $code/$qual ${msg ?: ""}")
                     publish { s -> s.copy(error = EngineError("Nova error $code/$qual ${msg ?: ""}".trim(), kind = if (prepared) EngineErrorKind.DECODE else EngineErrorKind.OPEN), buffering = false) }
                 }
@@ -279,7 +287,10 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         val data = p.getMediaMetadata(IMediaPlayer.METADATA_ALL, IMediaPlayer.BYPASS_METADATA_FILTER)
         p.setAvDelay(-audioDelayMs)
         p.setSubtitleDelay(subDelayMs)
-        if (speed != 1.0) p.setAvSpeed(speed.toFloat())
+        // Always, 1× too: Nova keeps the last speed process-wide (audio_interface's audio_speed, which the video
+        // renderer's timing reads), so a film opened at 1× after one played at 1.25× would time its frames at 1.25×
+        // against 1× audio and drop every one as late: sound and subtitles go on over a frozen picture.
+        applySpeed(p)
         applyVolume()
         val tracks = data?.let { readTracks(it) } ?: emptyList()
         // A subtitle copied while the file was opening may have missed the open's scan.
@@ -370,8 +381,21 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         else -> "auto"
     }
 
+    /**
+     * Nova changes the speed only while its audio speed is on, so it stays on until Nova has applied the request; a
+     * return to 1× turns it off once Nova confirms ([onInfo], `MEDIA_INFO_AUDIO_SPEED_APPLIED`), so 1× plays as before.
+     */
+    private fun applySpeed(p: AvosMediaPlayer) {
+        LibAvos.enableAudioSpeed(true)
+        p.setAvSpeed(speed.toFloat())
+    }
+
     private fun onInfo(what: Int, extra: Int) {
         when (what) {
+            IMediaPlayer.MEDIA_INFO_AUDIO_SPEED_APPLIED -> {
+                Log.i(TAG, "Speed applied: ${extra / 1000.0} (asked $speed)")
+                if (speed == 1.0) LibAvos.enableAudioSpeed(false)
+            }
             IMediaPlayer.MEDIA_INFO_BUFFERING_START -> { bufferingInfo = true; publish { it.copy(buffering = true) } }
             IMediaPlayer.MEDIA_INFO_BUFFERING_END -> { bufferingInfo = false; publish { it.copy(buffering = seeking) } }
             IMediaPlayer.MEDIA_INFO_AUDIO_OUTPUT_COMPRESSED -> {
@@ -460,8 +484,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
     override fun setSpeed(speed: Double) {
         handler.post {
             this.speed = speed
-            LibAvos.enableAudioSpeed(speed != 1.0)
-            player?.takeIf { prepared }?.setAvSpeed(speed.toFloat())
+            player?.takeIf { prepared }?.let { applySpeed(it) } ?: LibAvos.enableAudioSpeed(speed != 1.0)
             publish { it.copy(speed = speed) }
         }
     }
