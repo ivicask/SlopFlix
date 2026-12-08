@@ -203,7 +203,6 @@ JNIEXPORT jbyteArray JNICALL Java_com_edde746_plezy_nova_SpeechReader_nativeRead
     }
     if (stream < 0) stream = av_find_best_stream(fc, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
     if (stream < 0) { snprintf(err, sizeof err, "no audio track"); goto done; }
-    for (unsigned i = 0; i < fc->nb_streams; i++) fc->streams[i]->discard = (int)i == stream ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
     st = fc->streams[stream];
     const AVCodec *dec = avcodec_find_decoder(st->codecpar->codec_id);
     if (!dec) { snprintf(err, sizeof err, "no decoder"); goto done; }
@@ -252,6 +251,9 @@ JNIEXPORT jbyteArray JNICALL Java_com_edde746_plezy_nova_SpeechReader_nativeRead
     break;
     }
     t_seek = now_ms() - t0 - t_open;
+    // Only now the other tracks are skipped: FFmpeg seeks by its default track, and with the video marked skipped it
+    // takes the audio, which an MKV's index usually doesn't cover, and reads the file from its start.
+    for (unsigned i = 0; i < fc->nb_streams; i++) fc->streams[i]->discard = (int)i == stream ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
 
     const int total = (int)(duration * RATE);
     const int frames = total / FRAME_N;
