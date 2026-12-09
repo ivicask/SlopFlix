@@ -160,8 +160,9 @@ internal fun PlayerMenuSheet(
     val tabs = menu == PlayerMenu.CONTENT_STRIP && state.chapters.isNotEmpty() && state.queue.isNotEmpty()
     // A page shows a back button beside its title on every device, as the library sheets' pages do; Back does the same.
     val pageHeader = menu.back != null
-    // The subtitles' size and position: a small bar at the top, nothing dimmed, so the subtitles show as they change.
-    val compact = menu == PlayerMenu.SUBTITLE_LOOK
+    // The subtitles' size and position and the delays: a small bar at the top, nothing dimmed, so the subtitles show
+    // as they change.
+    val compact = menu.compactBar
     val headerStyle = if (LocalWindowLayout.current.formFactor == FormFactor.TV) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge
     // A page's header line is as tall as a menu's title, so its title and list start where the menu's did.
     val titleLine = with(LocalDensity.current) { headerStyle.lineHeight.toDp() }
@@ -1078,9 +1079,11 @@ private fun DelayControl(delay: DelayState, initial: FocusRequester, onCommand: 
     val subtitles = delay.menu == PlayerMenu.SUBTITLE_DELAY
     fun adjust(seconds: Double): PlayerCommand =
         if (subtitles) PlayerCommand.AdjustSubtitleDelay(seconds) else PlayerCommand.AdjustAudioDelay(seconds)
-    val reach = LocalPlezyDimens.current.focusReach
-    Column(Modifier.fillMaxWidth().padding(vertical = reach + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    // One row in the small bar at the top: the delay's name over − value +, then Reset. Focus starts on − and +.
+    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(delay.title, style = MaterialTheme.typography.labelMedium, color = PlezyColors.OnVideoMuted)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.focusRequester(initial).focusGroup()) {
             RepeatButton(
                 PlezyIcons.Remove,
                 delay.decreaseLabel,
@@ -1104,38 +1107,16 @@ private fun DelayControl(delay: DelayState, initial: FocusRequester, onCommand: 
                 onStep = { onCommand(delay.increase) },
                 onRepeat = { onCommand(adjust(RepeatSeconds)) },
             )
+            }
         }
-        DelaySlider(delay, initial, onCommand, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         PlezyButton(
             T.player.menu.reset,
             onClick = { onCommand(delay.reset) },
-            modifier = Modifier.padding(top = 4.dp).layoutProbe("player.delay.reset"),
+            modifier = Modifier.layoutProbe("player.delay.reset"),
             style = ButtonStyle.TEXT,
             enabled = delay.canReset,
         )
     }
-}
-
-/** The delay's slider ([DelayControl]) on the delay's step grid: while dragged it shows where it is, let go it sets the delay there. */
-@Composable
-private fun DelaySlider(delay: DelayState, initial: FocusRequester, onCommand: (PlayerCommand) -> Unit, modifier: Modifier) {
-    val subtitles = delay.menu == PlayerMenu.SUBTITLE_DELAY
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    val limit = delay.limitSeconds.toFloat()
-    StepSlider(
-        value = dragging ?: delay.seconds.toFloat(),
-        range = -limit..limit,
-        onValueChange = { dragging = ((it / delay.stepSeconds).roundToLong() * delay.stepSeconds).toFloat() },
-        onValueChangeFinished = {
-            dragging?.let { onCommand(if (subtitles) PlayerCommand.SetSubtitleDelay(it.toDouble()) else PlayerCommand.SetAudioDelay(it.toDouble())) }
-            dragging = null
-        },
-        onStep = { up -> onCommand(if (up) delay.increase else delay.decrease) },
-        label = delay.title,
-        valueLabel = delay.label,
-        probe = "player.delay.slider",
-        modifier = modifier.focusRequester(initial),
-    )
 }
 
 /**

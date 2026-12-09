@@ -413,13 +413,18 @@ fun PlayerScreen(
 /** How long a closing menu sheet may take to slide away and give focus back: about half a second. */
 private const val SHEET_EXIT_FRAMES = 30
 
+/** The furthest the top shade reaches down the player, as a fraction of its height. */
+private const val TOP_SCRIM_MAX = 0.26f
+
 /**
  * The scrim behind the controls, over the whole video, by whether the picture is HDR ([ControlsScrim]): eased from black
  * at the top and bottom edges to clear, the top edge reaching far enough under the title and the episode line (whose
  * far side is [titleBottom] pixels down the video, 0 before the top bar lays out) that they read over a white frame.
  */
 private fun Modifier.scrim(hdr: Boolean, titleBottom: Float): Modifier = drawWithCache {
-    val top = ControlsScrim.reach(titleBottom, size.height)
+    // The title's logo and the labels under it make the title tall; the labels bring their own dark fill, so the
+    // shade stops at [TOP_SCRIM_MAX] of the height instead of following them down the picture.
+    val top = ControlsScrim.reach(titleBottom, size.height).coerceAtMost(TOP_SCRIM_MAX)
     val brush = Brush.verticalGradient(*ControlsScrim.stops(hdr, top = top).map { it.position to Color.Black.copy(alpha = it.alpha) }.toTypedArray())
     onDrawBehind { drawRect(brush) }
 }
@@ -548,7 +553,7 @@ private fun BoxScope.PlayerOverlays(
     // Over the error, above its black: Back and the title stay over it, with no scrim to dim its column.
     val overError = state.error != null
     // The controls step aside while the subtitles' size and position are adjusted: the subtitles show unhidden.
-    AnimatedVisibility(state.controlsVisible && state.menu != PlayerMenu.SUBTITLE_LOOK, Modifier.zIndex(if (overError) 1f else 0f), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+    AnimatedVisibility(state.controlsVisible && state.menu?.compactBar != true, Modifier.zIndex(if (overError) 1f else 0f), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
         Box(Modifier.fillMaxSize().then(underMenu)) {
             if (!overError) {
                 val titleBottom = topReach?.let { it.bottom + videoTop.toFloat() } ?: 0f

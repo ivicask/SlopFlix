@@ -507,6 +507,7 @@ class PlaybackSession(
                 artworkUrl = playing.backend?.let { b -> imageOf(b, context.item.thumbPath ?: context.item.artPath, ARTWORK_PX) },
                 posterUrl = playing.backend?.let { b -> imageOf(b, context.item.grandparentThumbPath ?: context.item.thumbPath) },
                 logoUrl = playing.backend?.let { b -> imageOf(b, context.item.clearLogoPath, LOGO_PX) },
+                preferredSubtitleLanguage = env.profile()?.defaultSubtitleLanguage?.takeIf { it.isNotEmpty() },
                 item = context.item,
                 resolving = false,
                 failure = null,

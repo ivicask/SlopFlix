@@ -112,6 +112,33 @@ internal class ProductApp(
             if (!store.isSet(settings.shelfCardScale)) store.set(settings.shelfCardScale, 120)
             if (!store.isSet(settings.libraryDensity)) store.set(settings.libraryDensity, 2)
         }
+        // A TV whose display has a film's rates (a 23.976 or 24 Hz mode next to its 50 or 60) is offered Match content
+        // frame rate once, at the first launch (a setting never set only): at 60 Hz a 24 fps film judders. The answer
+        // is stored either way, so it isn't asked again. A display with one rate and a phone aren't asked.
+        if (platform.isTelevision) boot.graph.scope.launch {
+            val setting = com.edde746.plezy.settings.AppSettings.matchContentFrameRate
+            val store = boot.graph.data.deviceSettings
+            if (store.isSet(setting)) return@launch
+            val rates = try {
+                context.getSystemService(android.hardware.display.DisplayManager::class.java)
+                    ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.supportedModes?.map { it.refreshRate }.orEmpty()
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            val film = rates.any { it in 23.5f..24.5f }
+            val other = rates.any { it > 29f }
+            if (film && other) {
+                val info = com.edde746.plezy.settings.WebRemoteInfo
+                info.answerFrameRateOffer = { on ->
+                    info.frameRateOffer.value = false
+                    boot.graph.scope.launch {
+                        store.set(setting, on)
+                        com.edde746.plezy.log.Log.i("ProductApp") { "Match content frame rate offered at first launch: ${if (on) "on" else "left off"}" }
+                    }
+                }
+                info.frameRateOffer.value = true
+            }
+        }
         // A phone or tablet keeps its artwork in memory while a video plays (a setting never set only): it has the
         // memory, and back from the player Home showed its cards empty until they were read from storage again. A TV
         // box frees it, as before: its player needs the room.

@@ -385,10 +385,13 @@ internal fun PlayerTopBar(
                     )
                 }
                 castingFrom?.let { CastingFromLine(it, "player.castingFrom", Modifier.padding(top = 2.dp), color = PlezyColors.OnVideo) }
-                if (state.infoChips.isNotEmpty() && state.showsPlaybackControls) InfoChips(state.infoChips, metrics.tv)
+                // A phone's bar ends in its menus, so the chips go under the title; a TV's is free there (below).
+                if (!metrics.tv && state.infoChips.isNotEmpty() && state.showsPlaybackControls) InfoChips(state.infoChips, tv = false)
             }
         }
         Row(parts.part(TRAILING, ::report), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // On a TV (its buttons are all in the bottom bar) what plays sits in the bar's end corner, in one row.
+            if (metrics.tv && state.infoChips.isNotEmpty() && state.showsPlaybackControls) InfoChips(state.infoChips, tv = true, corner = true)
             if (liveBadge) LiveBadge()
             if (state.showsPlaybackControls) {
                 state.watch?.let { watch ->
@@ -415,11 +418,11 @@ internal fun PlayerTopBar(
 /** What plays, as small translucent labels under the title ([PlayerUiState.infoChips]); those that don't fit on the line go to the next. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InfoChips(chips: List<String>, tv: Boolean) {
+private fun InfoChips(chips: List<String>, tv: Boolean, corner: Boolean = false) {
     val style = if (tv) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall
     FlowRow(
-        Modifier.padding(top = if (tv) 10.dp else 6.dp).layoutProbe("player.infoChips", reportsFocus = false),
-        horizontalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 6.dp),
+        Modifier.padding(top = if (corner) 0.dp else if (tv) 10.dp else 6.dp).layoutProbe("player.infoChips", reportsFocus = false),
+        horizontalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 6.dp, if (corner) Alignment.End else Alignment.Start),
         verticalArrangement = Arrangement.spacedBy(if (tv) 6.dp else 4.dp),
     ) {
         for (chip in chips) {

@@ -23,7 +23,7 @@ internal class SubtitleStylingPage(
                 AppSettings.subtitleFontSize, AppSettings.subtitleTextColor, AppSettings.subtitlePosition,
                 AppSettings.subtitleBorderSize, AppSettings.subtitleBorderColor,
                 AppSettings.subtitleBackgroundOpacity, AppSettings.subtitleBackgroundColor,
-                AppSettings.novaSubScale, AppSettings.novaCodepage, AppSettings.subtitleFixedOnScreen,
+                AppSettings.novaCodepage, AppSettings.subtitleFixedOnScreen,
             ),
         )
     }
@@ -31,10 +31,6 @@ internal class SubtitleStylingPage(
     override fun build(rows: Rows): List<SettingsGroup> {
         val text = listOf(
             rows.number(FONT_SIZE, AppSettings.subtitleFontSize, T.subtitlingStyling.fontSize, { it.toString() }, T.subtitlingStyling.fontSize, "", SettingIcon.FONT),
-            rows.choice(
-                "nova_sub_scale", AppSettings.novaSubScale, "Size scale",
-                listOf(70, 85, 100, 115, 130, 150).map { Choice(it, it.toString(), "$it%") }, SettingIcon.FONT,
-            ),
             rows.color(TEXT_COLOR, AppSettings.subtitleTextColor, T.subtitlingStyling.textColor, SettingIcon.COLOR),
             rows.number(POSITION, AppSettings.subtitlePosition, T.subtitlingStyling.position, ::positionLabel, T.subtitlingStyling.position, "%", SettingIcon.POSITION),
             rows.toggle(

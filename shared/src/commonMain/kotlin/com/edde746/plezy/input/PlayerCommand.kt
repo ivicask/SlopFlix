@@ -54,6 +54,13 @@ enum class PlayerMenu {
     HTTP_STATUS,
     ;
 
+    /**
+     * Shown as a small see-through bar at the top instead of a sheet, with nothing dimmed and the player's controls out
+     * of the way, so the picture and the subtitles show as the value changes: the subtitles' size and position, and the
+     * subtitle and audio delays.
+     */
+    val compactBar: Boolean get() = this == SUBTITLE_LOOK || this == SUBTITLE_DELAY || this == AUDIO_DELAY
+
     /** One option's page of [OPTIONS]. */
     val isOptionPage: Boolean get() = this in OPTION_PAGES
 

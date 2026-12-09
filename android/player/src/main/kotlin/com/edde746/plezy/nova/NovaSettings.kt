@@ -146,6 +146,8 @@ object NovaSettings {
             changed += k
         }
         e.apply()
+        // Said in the log, so a change made from the web remote can be seen to have arrived.
+        if (changed.isNotEmpty()) android.util.Log.i("NovaSettings", "Engine options changed: ${changed.joinToString { "$it=${this.values[it]}" }}")
         if (changed.isNotEmpty()) onChanged?.invoke()
         return changed
     }

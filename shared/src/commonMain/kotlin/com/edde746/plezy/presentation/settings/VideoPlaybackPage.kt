@@ -72,7 +72,7 @@ internal class VideoPlaybackPage(
         ),
         rows.choice(
             "nova_dovi", AppSettings.novaDoviMode, "Dolby Vision mode",
-            ints(0 to "Automatic", 1 to "Mode 1", 2 to "Mode 2", 3 to "Mode 3"), SettingIcon.HDR,
+            ints(0 to "Automatic", 1 to "Off", 2 to "Forced", 3 to "Mode 3 (as Automatic)"), SettingIcon.HDR,
         ),
     )
 

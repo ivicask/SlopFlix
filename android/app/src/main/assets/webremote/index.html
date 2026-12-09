@@ -266,7 +266,7 @@ nav button.on svg{background:var(--card2)}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let toastTimer;
-function toast(t,bad){const e=$('toast');e.textContent=t;e.style.background=bad?'#b71c1ccc':'#000c';e.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.style.display='none',3500)}
+function toast(t,bad){const e=$('toast');e.textContent=t;e.style.background=bad?'#b71c1c':'';e.style.color=bad?'#fff':'';e.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.style.display='none',3500)}
 async function api(path,body){
   const o=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
   // A call the box doesn't answer in 10 s gives up, so a page waking from the background doesn't hang on dead requests.
@@ -540,7 +540,6 @@ const NOVA_OPTS=[
  ['streamBufferMb','Network buffer',[[0,'Nova default'],[32,'32 MB'],[64,'64 MB'],[128,'128 MB'],[200,'200 MB']],'Next film.'],
  ['plainHttp','Plex LAN links over plain http',[[true,'Yes'],[false,'No (https)']],'Next film.'],
  ['codepage','Text subtitle codepage',[[0,'Central European (1250)'],[1252,'Western (1252)'],[1251,'Cyrillic (1251)']],''],
- ['subScale','Subtitle size',[[70,'70%'],[85,'85%'],[100,'100%'],[115,'115%'],[130,'130%'],[150,'150%']],''],
  ['doviMode','Dolby Vision',[[0,'Auto'],[1,'Mode 1'],[2,'Mode 2'],[3,'Mode 3']],'Next film.'],
  ['extraCodecs','Extra HDMI codecs to claim',[[0,'None (trust the sink)'],[262144,'E-AC3 JOC (Atmos)'],[278528,'E-AC3 JOC + TrueHD'],[16384,'TrueHD']],'For sinks that under-report.'],
 ];
