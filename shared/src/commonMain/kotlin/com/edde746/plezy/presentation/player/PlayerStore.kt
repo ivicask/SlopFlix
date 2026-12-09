@@ -484,8 +484,9 @@ class PlayerStore(
 
     private val chapterItems = Memo<ChapterKey, List<ChapterItem>> { PlayerStates.chapters(it.chapters, it.images, it.current, it.canSeek) }
 
-    private val searchLanguages = Memo<Triple<String, String, String?>, List<OptionChoice>> { (code, locale, title) ->
-        SubtitleSearch.languages(code, locale) { PlayerCommand.SearchSubtitles(it, title, now = true) }
+    private val searchLanguages = Memo<Pair<Triple<String, String, String?>, List<String>>, List<OptionChoice>> { (key, pinned) ->
+        val (code, locale, title) = key
+        SubtitleSearch.languages(code, locale, pinned) { PlayerCommand.SearchSubtitles(it, title, now = true) }
     }
 
     private val mutableState = MutableStateFlow(buildState())
@@ -1454,7 +1455,7 @@ class PlayerStore(
     /** The search sheet opened: it searches at once, for the video's title, in the language kept or the viewer's own. */
     private fun openSubtitleSearch() {
         searchDebounce?.cancel()
-        searchLanguage = SubtitleSearch.language(storedSearchLanguage, T.locale)
+        searchLanguage = SubtitleSearch.language(storedSearchLanguage, T.locale, info.preferredSubtitleLanguage)
         searchTitle = null
         searchHits = emptyList()
         runSearch()
@@ -1567,11 +1568,11 @@ class PlayerStore(
     /** The search sheet's state, where the server has subtitle search. */
     private fun subtitleSearchState(locale: String): SubtitleSearchState? {
         if (!info.subtitleSearch || info.live) return null
-        val code = searchLanguage ?: SubtitleSearch.language(storedSearchLanguage, locale)
+        val code = searchLanguage ?: SubtitleSearch.language(storedSearchLanguage, locale, info.preferredSubtitleLanguage)
         return SubtitleSearchState(
             language = SubtitleSearch.name(code, locale),
             languageCode = code,
-            languages = searchLanguages(Triple(code, locale, searchTitle)),
+            languages = searchLanguages(Triple(code, locale, searchTitle) to SubtitleSearch.pinned(storedSearchLanguage, locale, info.preferredSubtitleLanguage)),
             title = searchTitle ?: info.title,
             searching = searching,
             results = searchHits.map { SubtitleResult(it.key, it.label, it.detail, PlayerCommand.DownloadSubtitle(it.key)) },
@@ -2907,7 +2908,7 @@ class PlayerStore(
      * while their size and position are adjusted: the controls step aside then, and the place set is the real one.
      */
     private fun liftSubtitles() {
-        val lift = if (controlsVisible() && info.failure == null && menu != PlayerMenu.SUBTITLE_LOOK) controlsHeight else 0.0
+        val lift = if (controlsVisible() && info.failure == null && menu?.compactBar != true) controlsHeight else 0.0
         if (lift == subtitleLift) return
         subtitleLift = lift
         engine.setSubtitleLift(lift)

@@ -61,6 +61,22 @@ fun PlezyRoot(
             is RootScreen.Failed -> StartupFailureScreen(shown.record, root::retry, onResetData)
             is RootScreen.Main -> key(shown.app) { AppContent(shown.app) }
         }
+        // Once, on a TV whose display has a 24 Hz mode: the offer to match the content's frame rate.
+        val frameRateOffer by com.edde746.plezy.settings.WebRemoteInfo.frameRateOffer.collectAsState()
+        if (frameRateOffer && app != null && !player) {
+            val answer = com.edde746.plezy.settings.WebRemoteInfo.answerFrameRateOffer
+            com.edde746.plezy.ui.components.ConfirmDialog(
+                title = "Match content frame rate?",
+                message = "Your TV can switch to a film's own frame rate (24 Hz). That removes the small stutter 24 fps films have at 60 Hz. " +
+                    "The screen goes black for a moment when a video starts. You can change this later in Settings, Video Playback.",
+                confirmLabel = "Turn on",
+                onConfirm = { answer?.invoke(true) },
+                onCancel = { answer?.invoke(false) },
+                probe = "frameRateOffer",
+                destructive = false,
+                cancelLabel = "Not now",
+            )
+        }
         platform.updates?.let { updates ->
             LaunchedEffect(updates) { updates.checkAtLaunch(root) }
             UpdateDialog(updates)

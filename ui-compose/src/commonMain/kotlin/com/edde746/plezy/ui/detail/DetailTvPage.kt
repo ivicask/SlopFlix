@@ -1,5 +1,6 @@
 package com.edde746.plezy.ui.detail
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -447,32 +448,14 @@ private fun TvBackdrop(hero: DetailHeroUi, dim: () -> Float) {
  */
 @Composable
 private fun TvCastRow(cast: List<CastUi>, focus: FocusMemory, intents: DetailIntents, modifier: Modifier) {
+    // Round photos with the actor's name and the character under it, as on a phone. The card is wider than its photo,
+    // so a name keeps to one line and most names fit whole.
+    val photo = rowCardWidth(CardShape.POSTER) * 0.7f
+    val width = photo * 1.45f
     ShelfRow(T.discover.cast, cast.indices.toList(), key = { it }, modifier = modifier.layoutProbe("detail.cast", reportsFocus = false)) { _, index ->
         val member = cast[index]
         val target = intents.store.castRoute(index)
-        PlezySurface(
-            onClick = { target?.let { intents.navigate(it) } },
-            modifier = Modifier
-                .heightIn(min = LocalPlezyDimens.current.chipHeight)
-                .rememberFocus(focus, "cast/$index")
-                .semantics { contentDescription = listOfNotNull(member.name, member.role).joinToString(", ") }
-                .layoutProbe("detail.cast.$index"),
-            shape = CircleShape,
-            // The dark picture fill whatever the theme, so white content, as an OVER_PICTURE button's.
-            color = PlezyColors.PictureButton,
-            contentColor = Color.White,
-            contentAlignment = Alignment.Center,
-            grows = false,
-        ) {
-            // The chip says the name and the character itself.
-            Row(Modifier.widthIn(max = CastChipMaxWidth).padding(horizontal = 18.dp, vertical = 8.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(member.name, style = MaterialTheme.typography.labelLarge.contentDirection(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                // Muted from the chip's own content colour, so it stays readable on the white focus fill too.
-                member.role?.let { Text(it, style = MaterialTheme.typography.labelLarge.contentDirection(), color = PlezyColors.MutedContent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }
-            }
-        }
+        PersonCard(member, width, { target?.let { intents.navigate(it) } }, Modifier.rememberFocus(focus, "cast/$index").layoutProbe("detail.cast.$index"), photo = photo, nameLines = 1)
     }
 }
 
-/** The widest a cast name chip grows. */
-private val CastChipMaxWidth = 360.dp

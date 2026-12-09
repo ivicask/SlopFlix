@@ -695,8 +695,8 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
     override fun setSubtitleStyle(style: SubtitleStyle) {
         val e = subtitleEngine ?: return
         main.post {
-            val scale = NovaSettings.int(NovaSettings.KEY_SUB_SCALE) / 100f
-            e.setFontSize(style.fontSize * scale)
+            // The font size alone: the engine's own "Size scale" option (a second multiplier) is gone.
+            e.setFontSize(style.fontSize.toFloat())
             parseColor(style.color)?.let { e.setTextColor(it) }
             parseColor(style.outlineColor)?.let { e.setOutlineColor(it) }
             e.setOutlineWidth(style.outlineSize.toFloat())
@@ -705,7 +705,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
             // Picture subtitles (PGS/VobSub) follow the size too when fixed on screen. Their letters come with the
             // image, and a Blu-ray's are about half again as tall as text at the same size, so they scale from
             // [PICTURE_TO_TEXT] of their fitted size at the default (38); Nova takes 50–300 %.
-            val gfxScale = if (style.fixedOnScreen) (style.fontSize * 100f / DEFAULT_FONT_SIZE * PICTURE_TO_TEXT * scale).roundToInt() else 100
+            val gfxScale = if (style.fixedOnScreen) (style.fontSize * 100f / DEFAULT_FONT_SIZE * PICTURE_TO_TEXT).roundToInt() else 100
             e.setGfxScale(gfxScale)
             Log.i(TAG, "Subtitle style: size ${style.fontSize}, fixed ${style.fixedOnScreen}, position ${style.subPos}, picture size $gfxScale %")
             host?.subtitleFixedOnScreen = style.fixedOnScreen
@@ -1011,12 +1011,15 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         CodecDiscovery.displaySupportsHdrHLG(Display.HdrCapabilities.HDR_TYPE_HLG in types)
         CodecDiscovery.displaySupportsHdr10Plus(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS in types)
         val dovi = NovaSettings.int(NovaSettings.KEY_DOVI_MODE)
-        if (dovi != 0) CodecDiscovery.setDoViMode(dovi)
+        // Automatic too: the mode is kept by the engine across films, so going back to it has to be said.
+        CodecDiscovery.setDoViMode(dovi)
         Log.i(TAG, "Display HDR types ${types.joinToString()}")
+        // Every engine option as the film opens with it: what the menus and the web remote left set.
+        Log.i(TAG, "Engine options: ${NovaSettings.toJson()}")
     }
 
     /** What the HDMI sink takes, as Nova's CustomApplication.applyAudioOutputToNative works it out. */
-    private fun configureAudio() {
+    private fun configureAudio(live: Boolean = false): Boolean {
         val am = context.getSystemService(AudioManager::class.java)
         var codecs = 0L
         var maxCh = 0
@@ -1050,22 +1053,52 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
             appChannels == AudioChannels.SURROUND_51 -> 6
             else -> NovaSettings.int(NovaSettings.KEY_MAX_PCM).takeIf { it > 0 } ?: maxCh
         }
+        val downmix = NovaSettings.bool(NovaSettings.KEY_DOWNMIX) || appChannels == AudioChannels.STEREO
+        // Setting the passthrough mode shuts the engine's audio output and opens it again. On a playing film that can
+        // take the output from under the player's thread (a crash in libavos), so a change of some other option (the
+        // Dolby Vision mode, the pulse) leaves the audio alone.
+        val wanted = listOf(mode, pcm, codecs, masks?.toList(), downmix)
+        if (live && wanted == appliedAudio) return false
+        appliedAudio = wanted
         LibAvos.setMaxPcmChannels(pcm)
         LibAvos.setPcmChannelMasks(masks ?: IntArray(0))
         LibAvos.setHdmiSupportedAudioCodecs(codecs)
-        LibAvos.setPassthrough(mode)
+        // Shuts the engine's audio output and opens it again: on a playing film only when the mode itself changed (the
+        // codecs, channels and downmix reach the playing film through refreshAudioOutput). Always before an open.
+        if (mode != appliedPassthrough || !(player != null && prepared)) LibAvos.setPassthrough(mode)
+        appliedPassthrough = mode
         LibAvos.setMediaCodecAudioCapabilities(CodecDiscovery.getMediaCodecAudioCapabilities(false))
         LibAvos.setSpatializerCapabilities(0)
         LibAvos.setSpatializerEnabled(false)
-        val downmix = NovaSettings.bool(NovaSettings.KEY_DOWNMIX) || appChannels == AudioChannels.STEREO
         LibAvos.setDownmix(if (mode == 0 && downmix) 1 else 0)
         Log.i(TAG, "Audio: passthrough mode $mode, HDMI codecs 0x${codecs.toString(16)}, max PCM $pcm ch")
+        return true
     }
+
+    /** The audio options last given to the engine ([configureAudio]). */
+    private var appliedAudio: List<Any?>? = null
+
+    /** After an audio option changed on a playing film: how long the new output gets before the resync seek. */
+    private val AUDIO_RESYNC_MS = 400L
+
+    /** The passthrough mode last given to the engine. */
+    private var appliedPassthrough = Int.MIN_VALUE
 
     /** Re-applies options the web remote changed; the audio route is rebuilt on the playing file. */
     private fun applyLive() {
-        configureAudio()
-        player?.takeIf { prepared }?.refreshAudioOutput()
+        if (configureAudio(live = true)) {
+            val p = player?.takeIf { prepared }
+            if (p != null) {
+                p.refreshAudioOutput()
+                // The audio output reopened under a playing film can come back out of step with the picture: a seek
+                // to where it plays lines them up again, once the new output has started.
+                val load = state.loadId
+                handler.postDelayed({
+                    val now = player?.takeIf { prepared && !released && state.loadId == load } ?: return@postDelayed
+                    try { now.seekTo(now.currentPosition) } catch (t: Throwable) { Log.w(TAG, "Resync after an audio change failed: $t") }
+                }, AUDIO_RESYNC_MS)
+            }
+        }
         main.post { host?.applySettings() }
     }
 

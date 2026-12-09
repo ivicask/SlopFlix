@@ -9,6 +9,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 object WebRemoteInfo {
     val url = MutableStateFlow<String?>(null)
 
+    /**
+     * A TV whose display has a film's rates (a 24 Hz mode) and whose Match content frame rate was never set: the app
+     * offers to turn it on, once. The platform sets it; [answerFrameRateOffer] stores the answer either way.
+     */
+    val frameRateOffer = MutableStateFlow(false)
+
+    @kotlin.concurrent.Volatile
+    var answerFrameRateOffer: ((on: Boolean) -> Unit)? = null
+
     /** The subtitles' font size and position (`sub-pos`) as stored; the platform keeps it current. */
     val subtitleLook = MutableStateFlow(38 to 100)
 

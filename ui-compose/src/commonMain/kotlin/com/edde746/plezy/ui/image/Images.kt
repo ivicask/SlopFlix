@@ -2,6 +2,7 @@ package com.edde746.plezy.ui.image
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +68,13 @@ internal expect fun ComponentRegistry.Builder.addDecoders()
 /** The bitmaps this platform decodes into on the [reduced] tier. */
 internal expect fun ImageLoader.Builder.tierBitmaps(reduced: Boolean): ImageLoader.Builder
 
+/** When the first image was asked for: about when the app's first screen drew. */
+private val firstImageAt = kotlin.time.TimeSource.Monotonic.markNow()
+
+/** How long after [firstImageAt] servers may still be connecting, and how long a card without artwork waits to say so then. */
+private val StartSettle = kotlin.time.Duration.parse("8s")
+private val StartIconDelay = kotlin.time.Duration.parse("1.5s")
+
 /** An image from [url] as it is: [RemoteImage] of [Artwork.fixed]. */
 @Composable
 fun RemoteImage(
@@ -121,7 +129,14 @@ fun RemoteImage(
 ) {
     var failed by remember(artwork, fallbackArtwork) { mutableStateOf(false) }
     val shown = if (failed || artwork == null) fallbackArtwork else artwork
-    var gone by remember(shown) { mutableStateOf(shown == null) }
+    // As the app starts, Home's saved cards are drawn before their server's connection exists, so they have no artwork
+    // for a moment: the "no picture" icon waits out that moment instead of flashing before the picture.
+    val settling = shown == null && firstImageAt.elapsedNow() < StartSettle
+    var gone by remember(shown) { mutableStateOf(shown == null && !settling) }
+    if (settling) LaunchedEffect(shown) {
+        kotlinx.coroutines.delay(StartIconDelay)
+        gone = true
+    }
     val blur = blurred && shown == artwork
     // An image to draw: the result's, or one loaded before that the request starts on.
     var loaded by remember(shown) { mutableStateOf(false) }

@@ -215,7 +215,8 @@ internal class WebRemote(private val application: PlezyApplication, private val 
         val body by lazy { if (request.body.isEmpty()) JSONObject() else JSONObject(String(request.body, Charsets.UTF_8)) }
         return try {
             when ("${request.method} ${request.path}") {
-                "GET /", "GET /index.html" -> Response(200, "text/html; charset=utf-8", page)
+                // Never from the browser's cache: after an update the old page (its old options) kept showing.
+                "GET /", "GET /index.html" -> Response(200, "text/html; charset=utf-8", page, mapOf("Cache-Control" to "no-cache, no-store, must-revalidate"))
                 "GET /manifest.webmanifest" -> Response(200, "application/manifest+json", WEB_MANIFEST.toByteArray())
                 "GET /icon-192.png" -> Response(200, "image/png", icon(192), mapOf("Cache-Control" to "max-age=86400"))
                 "GET /icon-512.png" -> Response(200, "image/png", icon(512), mapOf("Cache-Control" to "max-age=86400"))

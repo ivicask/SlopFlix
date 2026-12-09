@@ -63,9 +63,8 @@ class NovaVideoView(context: Context) : FrameLayout(context) {
      * With [subtitleFixedOnScreen] (on a landscape screen) every kind sits at one place measured from the screen's bottom
      * edge, not the picture's, so a wide film's black band doesn't move them: 100 % is mpv's default bottom margin above
      * the edge, each point under 100 lifts by 1 % of the screen's height, and above 100 they go lower, down to the edge.
-     * Text (plain and styled, which Nova draws in the user's style) is anchored to the picture's bottom, so its offset
-     * subtracts the band under the picture; picture subtitles (PGS/VobSub) go to the canvas's bottom and the same
-     * distance is kept clear under them.
+     * Text (plain and styled, which Nova draws in the user's style) takes the distance as its margin from the canvas's
+     * bottom; picture subtitles (PGS/VobSub) go to the canvas's bottom and the same distance is kept clear under them.
      */
     private fun applySubtitlePlacement() {
         val e = engine?.subtitleEngine ?: return
@@ -73,7 +72,10 @@ class NovaVideoView(context: Context) : FrameLayout(context) {
             val own = height * (FIXED_BOTTOM_MARGIN + (100 - subtitlePosition) / 100f)
             val fromBottom = maxOf(own, (height * subtitleLift).toFloat(), 0f)
             val band = if (videoRect.isEmpty) 0 else height - videoRect.bottom
-            e.setVerticalOffset(fromBottom - band)
+            // The engine measures text's margin from the canvas's bottom (the screen's edge), black band included, as
+            // it does for picture subtitles: taking the band off put a wide film's lines below the screen (unseen at
+            // 100 %, at the edge at 90 %).
+            e.setVerticalOffset(fromBottom)
             e.setGfxPosition(-100)
             e.setBottomInset(fromBottom.roundToInt())
             Log.d("NovaVideoView", "Subtitle placement (fixed): position $subtitlePosition, ${fromBottom.roundToInt()} px above the screen's edge, band $band px")

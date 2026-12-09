@@ -257,10 +257,18 @@ internal object LoadedImageKeys {
     /** Least recently used first. */
     private val keys = LinkedHashMap<Any, MemoryCache.Key>(16, 0.75f, true)
 
+    /**
+     * Artwork is known by its server and path, not by the connection it came through: the same picture asked for after
+     * the server connected again (Home's rows replacing its snapshot at launch) is another [Artwork], and looked up by
+     * that it found nothing, so each card went blank for a moment and drew its picture again.
+     */
+    private fun stable(data: Any): Any =
+        if (data is SizedArtwork) listOf(data.artwork.key, data.artwork.kind, data.display, data.density) else data
+
     private fun lookupKey(data: Any, transformations: List<Transformation>): Any = when (transformations.size) {
-        0 -> data
-        1 -> data to transformations[0].cacheKey
-        else -> data to transformations.map { it.cacheKey }
+        0 -> stable(data)
+        1 -> stable(data) to transformations[0].cacheKey
+        else -> stable(data) to transformations.map { it.cacheKey }
     }
 
     operator fun get(data: Any, transformations: List<Transformation>): MemoryCache.Key? {

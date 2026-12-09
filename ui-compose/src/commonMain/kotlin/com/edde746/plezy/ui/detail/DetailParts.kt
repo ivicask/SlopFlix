@@ -546,11 +546,11 @@ internal fun CastShelf(cast: List<CastUi>, focus: FocusMemory, intents: DetailIn
  * word too wide for the card (a large font) shrinks the name until each word fits a line whole.
  */
 @Composable
-internal fun PersonCard(cast: CastUi, width: Dp, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
+internal fun PersonCard(cast: CastUi, width: Dp, onClick: (() -> Unit)?, modifier: Modifier = Modifier, photo: Dp = width, nameLines: Int = 2) {
     Column(modifier.width(width), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
-                .size(width)
+                .size(photo)
                 .focusRing(CircleShape)
                 .clearAndSetSemantics {
                     contentDescription = listOfNotNull(cast.name, cast.role).joinToString(", ")
@@ -566,10 +566,10 @@ internal fun PersonCard(cast: CastUi, width: Dp, onClick: (() -> Unit)?, modifie
             cast.name,
             Modifier.padding(top = 6.dp),
             style = name,
-            maxLines = 2,
+            maxLines = nameLines,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            autoSize = LabelAutoSize(name.fontSize, byWord = true),
+            autoSize = if (nameLines > 1) LabelAutoSize(name.fontSize, byWord = true) else null,
         )
         cast.role?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PlezyColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
     }

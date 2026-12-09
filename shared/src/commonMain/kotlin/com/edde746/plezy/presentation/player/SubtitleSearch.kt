@@ -11,7 +11,15 @@ internal object SubtitleSearch {
      * language ([locale]), else English; each read as ISO 639-1 (`pt_BR` → `pt`, `eng` → `en`), skipped when it names
      * none.
      */
-    fun language(stored: String?, locale: String): String = iso6391(stored) ?: iso6391(locale) ?: ENGLISH
+    fun language(stored: String?, locale: String, preferred: String? = null): String =
+        iso6391(preferred) ?: iso6391(stored) ?: iso6391(locale) ?: ENGLISH
+
+    /**
+     * The languages the picker lists first, in this order and each once: the account's preferred subtitle language on
+     * the server ([preferred]), the one last searched in ([stored]), the viewer's language ([locale]) and English.
+     */
+    fun pinned(stored: String?, locale: String, preferred: String?): List<String> =
+        listOfNotNull(iso6391(preferred), iso6391(stored), iso6391(locale), ENGLISH).distinct()
 
     /** [value]'s ISO 639-1 code (`pt_BR` → `pt`, `eng` → `en`), or null when it names no language that has one. */
     fun iso6391(value: String?): String? {
@@ -22,12 +30,17 @@ internal object SubtitleSearch {
     /** [code]'s name in [locale] ("French", "Français"). */
     fun name(code: String, locale: String): String = LanguageNames.displayName(code, locale) ?: code.uppercase()
 
-    /** The language picker: every language with an ISO 639-1 code by name, [selected] ticked, each searching in it. */
-    fun languages(selected: String, locale: String, command: (String) -> PlayerCommand): List<OptionChoice> {
+    /**
+     * The language picker: [pinned] first, in its order, then every other language with an ISO 639-1 code by name;
+     * [selected] ticked, each searching in it.
+     */
+    fun languages(selected: String, locale: String, pinned: List<String> = emptyList(), command: (String) -> PlayerCommand): List<OptionChoice> {
         val order = localeOrder(locale)
-        return codes
+        val first = pinned.filter { it in codes }
+        val rest = codes.filter { it !in first }
             .map { it to name(it, locale) }
             .sortedWith { a, b -> order.compare(a.second, b.second) }
+        return (first.map { it to name(it, locale) } + rest)
             .map { (code, name) -> OptionChoice(name, detail = null, selected = code == selected, command(code)) }
     }
 
