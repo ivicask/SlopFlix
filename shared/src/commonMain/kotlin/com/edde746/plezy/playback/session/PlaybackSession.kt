@@ -506,6 +506,7 @@ class PlaybackSession(
                 subtitle = subtitleOf(context.item),
                 artworkUrl = playing.backend?.let { b -> imageOf(b, context.item.thumbPath ?: context.item.artPath, ARTWORK_PX) },
                 posterUrl = playing.backend?.let { b -> imageOf(b, context.item.grandparentThumbPath ?: context.item.thumbPath) },
+                logoUrl = playing.backend?.let { b -> imageOf(b, context.item.clearLogoPath, LOGO_PX) },
                 item = context.item,
                 resolving = false,
                 failure = null,
@@ -2108,6 +2109,9 @@ class PlaybackSession(
             if (item.kind == MediaKind.EPISODE) formatEpisodeLabel(item.parentIndex, item.index, item.title) else null
 
         /** [path] on [backend], scaled down to fit [maxPx] square when given. */
+        /** The player's title logo fits in this square. */
+        private const val LOGO_PX = 640
+
         private fun imageOf(backend: MediaBackend, path: String?, maxPx: Int? = null): String? =
             path?.takeIf { it.isNotBlank() }?.let { backend.thumbnailUrl(it, maxPx, maxPx, cover = false) }
 

@@ -157,6 +157,10 @@ data class PlayerUiState(
     val playbackInfo: PlaybackInfoState? = null,
     val playPauseFocus: Int = 0,
     val seekSeconds: Int = 10,
+    /** The title's clear logo, drawn in place of [title] where the server has one. */
+    val logoUrl: String? = null,
+    /** What plays, as short labels under the title: direct play or transcode, the picture, the audio, the subtitle. */
+    val infoChips: List<String> = emptyList(),
 ) {
     /** The option whose page [menu] is, if it is one: of the options, the audio settings or the fit. */
     val openOption: PlayerOption?

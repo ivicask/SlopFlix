@@ -1,5 +1,9 @@
 package com.edde746.plezy.ui.player
 
+import com.edde746.plezy.ui.image.RemoteImage
+import com.edde746.plezy.image.Artwork
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -354,12 +358,23 @@ internal fun PlayerTopBar(
         )
         Box(Modifier.weight(1f).onSizeChanged { titleWidth = it.width }) {
             Column(parts.part(TITLE, ::report).layoutProbe("player.title", reportsFocus = false)) {
-                Text(
-                    state.title,
-                    style = titleStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                val name = @Composable { Text(state.title, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                // The title's clear logo where the server has one (its transparent title image), else its name; the
+                // name too once the logo fails to load.
+                val logo = state.logoUrl?.takeIf { it.isNotEmpty() }
+                if (logo == null) {
+                    name()
+                } else {
+                    RemoteImage(
+                        Artwork.fixed(logo),
+                        contentDescription = state.title,
+                        modifier = Modifier.padding(bottom = 4.dp).height(if (metrics.tv) 56.dp else 36.dp).widthIn(max = if (metrics.tv) 280.dp else 180.dp).fillMaxWidth()
+                            .layoutProbe("player.logo", reportsFocus = false),
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.BottomStart,
+                        error = { name() },
+                    )
+                }
                 state.subtitle?.let {
                     Text(
                         it,
@@ -370,6 +385,7 @@ internal fun PlayerTopBar(
                     )
                 }
                 castingFrom?.let { CastingFromLine(it, "player.castingFrom", Modifier.padding(top = 2.dp), color = PlezyColors.OnVideo) }
+                if (state.infoChips.isNotEmpty() && state.showsPlaybackControls) InfoChips(state.infoChips, metrics.tv)
             }
         }
         Row(parts.part(TRAILING, ::report), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -392,6 +408,32 @@ internal fun PlayerTopBar(
                     MenuRow(state, buttons, onCommand, hideStripItems = state.hasStripContent, moved = moved, onMovableWidth = { movableWidth = it })
                 }
             }
+        }
+    }
+}
+
+/** What plays, as small translucent labels under the title ([PlayerUiState.infoChips]); those that don't fit on the line go to the next. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InfoChips(chips: List<String>, tv: Boolean) {
+    val style = if (tv) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall
+    FlowRow(
+        Modifier.padding(top = if (tv) 10.dp else 6.dp).layoutProbe("player.infoChips", reportsFocus = false),
+        horizontalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tv) 6.dp else 4.dp),
+    ) {
+        for (chip in chips) {
+            Text(
+                chip,
+                Modifier
+                    .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = if (tv) 10.dp else 7.dp, vertical = if (tv) 5.dp else 3.dp),
+                style = style,
+                color = PlezyColors.OnVideo,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

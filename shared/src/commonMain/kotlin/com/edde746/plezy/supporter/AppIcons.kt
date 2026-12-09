@@ -28,11 +28,9 @@ object AppIconCatalog {
     /** What the platforms call the icon the app ships with. */
     const val DEFAULT_ID = "default"
 
-    val options: List<AppIconOption> = listOf(
-        DEFAULT_ID, "midnight", "ember", "paper", "oled", "line", "ocean", "ultraviolet", "matcha", "sunset", "gold",
-        "titanium", "glass", "crt", "vhs", "synthwave", "pixel", "neon", "sticker", "ticket", "pop", "strata", "facet",
-        "tilde",
-    ).map(::AppIconOption)
+    // SlopFlix: its own icon in four more colours (blue, green, purple, white on black), in four of the alternates'
+    // slots; the other slots hold the default icon's picture and are not offered.
+    val options: List<AppIconOption> = listOf(DEFAULT_ID, "ocean", "matcha", "ultraviolet", "oled").map(::AppIconOption)
 
     /** The catalog entry for a platform id; null for an id this build doesn't know. */
     fun byId(id: String): AppIconOption? = options.firstOrNull { it.id == id }

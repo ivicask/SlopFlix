@@ -2965,6 +2965,42 @@ class PlayerStore(
         }
     }
 
+    /**
+     * What plays, for the chips under the title: "Direct Play" or "Transcode" (a file from a server), the picture
+     * ("4K HEVC HDR"), the audio track ("English EAC3 5.1") and the subtitle ("English SRT"), each once it is known.
+     */
+    private fun infoChips(locale: String): List<String> = buildList {
+        if (!engineState.loaded) return@buildList
+        if (!info.live && !info.local && !info.trailer) add(if (info.transcoding) "Transcode" else "Direct Play")
+        engineState.video?.let { video ->
+            val size = when {
+                video.width >= 3200 || video.height >= 1800 -> "4K"
+                video.width >= 1800 || video.height >= 1000 -> "1080p"
+                video.width >= 1200 || video.height >= 700 -> "720p"
+                video.height > 0 -> "${video.height}p"
+                else -> null
+            }
+            val range = when (video.dynamicRange) {
+                DynamicRange.DOLBY_VISION -> "DV"
+                DynamicRange.HDR10 -> "HDR"
+                DynamicRange.HLG -> "HLG"
+                DynamicRange.SDR -> null
+            }
+            // A Dolby Vision stream names itself as its codec: "4K DV", not "4K DOLBY VISION HDR".
+            val codec = video.codec?.takeIf { it.isNotBlank() }
+            val dolby = codec?.contains("dolby", ignoreCase = true) == true || codec?.startsWith("dv", ignoreCase = true) == true
+            listOfNotNull(size, if (dolby) null else codec?.let(CodecNames::video), if (dolby) "DV" else range)
+                .takeIf { it.isNotEmpty() }?.let { add(it.joinToString(" ")) }
+        }
+        for (kind in listOf(TrackKind.AUDIO, TrackKind.SUBTITLE)) {
+            val id = selectedTrack(kind) ?: continue
+            val track = engineState.tracks.firstOrNull { it.kind == kind && it.id == id } ?: continue
+            val format = track.codec?.takeIf { it.isNotBlank() }?.let { if (kind == TrackKind.AUDIO) CodecNames.audio(it) else CodecNames.subtitle(it) }
+            val channels = track.channels?.takeIf { it > 0 && kind == TrackKind.AUDIO }?.let(CodecNames::channels)
+            add(listOfNotNull(TrackLabels.label(track, engineState.tracks, locale), format, channels).joinToString(" "))
+        }
+    }
+
     private fun buildState(): PlayerUiState {
         val locale = T.locale
         val status = status()
@@ -2985,6 +3021,8 @@ class PlayerStore(
             versions = versions,
             title = info.title,
             subtitle = info.subtitle,
+            logoUrl = info.logoUrl,
+            infoChips = infoChips(locale),
             status = status,
             loadingText = when (status) {
                 PlaybackStatus.RESOLVING -> T.player.resolving

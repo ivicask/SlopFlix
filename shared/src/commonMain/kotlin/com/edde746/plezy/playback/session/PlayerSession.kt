@@ -270,6 +270,8 @@ data class SessionInfo(
     val subtitle: String? = null,
     val artworkUrl: String? = null,
     val posterUrl: String? = null,
+    /** The title's clear logo (the server's transparent title image), where it has one: the player's title. */
+    val logoUrl: String? = null,
     /** The server's item playing; null for a URL's video and before the first item loads. */
     val item: MediaItem? = null,
     val resolving: Boolean = false,

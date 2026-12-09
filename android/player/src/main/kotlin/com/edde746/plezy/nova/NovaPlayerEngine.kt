@@ -65,6 +65,8 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
     }
     private val main = Handler(Looper.getMainLooper())
 
+    private val settingsChanged: () -> Unit = { handler.post { applyLive() } }
+
     @Volatile private var listener: PlayerEngineListener? = null
     @Volatile private var state = EngineState()
     private var player: AvosMediaPlayer? = null
@@ -120,7 +122,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
             onNativeLoaded?.invoke()
         }
         Log.i(TAG, "Nova engine created, native available=${LibAvos.isAvailable()}")
-        NovaSettings.onChanged = { handler.post { applyLive() } }
+        NovaSettings.onChanged = settingsChanged
     }
 
     companion object {
@@ -526,7 +528,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         val sync = SubtitleAutoSync(
             url = url, headers = request?.headers.orEmpty(), audioIndex = audioTrackIndex, subtitlePath = path,
             remembered = AutoSyncMemory.points(context, mem),
-            onLocked = { at, ms -> AutoSyncMemory.addPoint(context, mem, at, ms) },
+            save = { AutoSyncMemory.setPoints(context, mem, it) },
             position = { state.positionSeconds },
             playing = { prepared && !state.paused && !state.buffering },
             apply = { ms -> handler.post { if (autoSync != null) setAutoDelay(ms) } },
@@ -539,10 +541,16 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
     private val subtitleIds = HashMap<String, String>()
 
     /** A subtitle file's identity for [AutoSyncMemory]: a hash of what it holds, the same whatever name it was fetched under. */
-    private fun subtitleId(path: String): String? = subtitleIds[path] ?: runCatching {
-        val digest = java.security.MessageDigest.getInstance("SHA-1").digest(File(path).readBytes())
-        "sub:" + digest.joinToString("") { "%02x".format(it) }
-    }.getOrNull()?.also { subtitleIds[path] = it }
+    private fun subtitleId(path: String): String? {
+        // A file that can't be read is not tried again at every poll ("" stands for it).
+        subtitleIds[path]?.let { return it.ifEmpty { null } }
+        val id = runCatching {
+            val digest = java.security.MessageDigest.getInstance("SHA-1").digest(File(path).readBytes())
+            "sub:" + digest.joinToString("") { "%02x".format(it) }
+        }.getOrNull()
+        subtitleIds[path] = id.orEmpty()
+        return id
+    }
 
     private fun stopAutoSync() {
         autoSync?.stop() ?: return
@@ -806,20 +814,39 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
                 externalCount++
                 val tag = listOfNotNull(lang, title).joinToString(".") { it.replace(Regex("[^A-Za-z0-9_-]"), "_") }.ifEmpty { "ext" }
                 val target = File(dir, "${subtitleStem(video)}.$externalCount.$tag.$ext")
+                fun added() {
+                    externalSources[target.name] = url
+                    Log.i(TAG, "External subtitle ${target.name} (${target.length()} bytes)")
+                    player?.takeIf { prepared }?.checkSubtitles()
+                }
                 when {
-                    url.startsWith("/") -> File(url).copyTo(target, overwrite = true)
-                    url.startsWith("file:") -> File(android.net.Uri.parse(url).path!!).copyTo(target, overwrite = true)
+                    url.startsWith("/") -> { File(url).copyTo(target, overwrite = true); added() }
+                    url.startsWith("file:") -> { File(android.net.Uri.parse(url).path!!).copyTo(target, overwrite = true); added() }
                     else -> {
-                        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                        c.connectTimeout = 10_000
-                        c.readTimeout = 20_000
-                        request?.headers?.forEach { (k, v) -> c.setRequestProperty(k, v) }
-                        c.inputStream.use { input -> target.outputStream().use { input.copyTo(it) } }
+                        // Downloaded off this thread (it can take up to 30 s on a bad line, and pause, seek and the
+                        // surface's release would wait behind it), under a name Nova's scan doesn't match until whole.
+                        val headers = request?.headers.orEmpty()
+                        val load = state.loadId
+                        val part = File(dir, ".fetch-$externalCount.part")
+                        Thread({
+                            try {
+                                val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                                c.connectTimeout = 10_000
+                                c.readTimeout = 20_000
+                                headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+                                c.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
+                                handler.post {
+                                    // Another film opened meanwhile: its folder is not this subtitle's.
+                                    if (released || load != state.loadId || !part.renameTo(target)) { part.delete(); return@post }
+                                    try { added() } catch (t: Throwable) { Log.w(TAG, "External subtitle not added: $t") }
+                                }
+                            } catch (t: Throwable) {
+                                part.delete()
+                                Log.w(TAG, "External subtitle failed: $t")
+                            }
+                        }, "nova-subtitle-fetch").start()
                     }
                 }
-                externalSources[target.name] = url
-                Log.i(TAG, "External subtitle ${target.name} (${target.length()} bytes)")
-                player?.takeIf { prepared }?.checkSubtitles()
             } catch (t: Throwable) {
                 Log.w(TAG, "External subtitle failed: $t")
             }
@@ -878,6 +905,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
             released = true
             closePlayer()
             if (current === this) current = null
+            if (NovaSettings.onChanged === settingsChanged) NovaSettings.onChanged = null
             main.post { subtitleEngine?.release() }
             thread.quitSafely()
         }

@@ -15,8 +15,9 @@ import kotlin.math.sqrt
  * How, without knowing what is said: only *when* people talk. A minute of dialogue has its own rhythm of talk and
  * pauses, and the subtitle lines' times have the same one; the matcher slides one over the other to where they agree.
  *
- * The audio is read a minute at a time at the playhead ([SpeechReader], its own connection): every 60 s until sure,
- * every 90 s after. Each read scores every hypothesis "the subtitles' times t show at r·t + b": r among the usual
+ * The audio is read at the playhead ([SpeechReader], its own connection): two minutes first (and after a seek), then
+ * a minute every 30 s until sure, every 90 s after; a high-bitrate film gives shorter stretches, read at a held-back
+ * rate. Each read scores every hypothesis "the subtitles' times t show at r·t + b": r among the usual
  * frame-rate mix-ups (subtitles timed for 25 fps on a 23.976 fps film...), b the offset within ±60 s; speech and
  * subtitle lines are ±1 per 100 ms and the score is their agreement. The last 3 reads' scores are summed: subtitles
  * made for another cut are off by different amounts scene by scene, so older reads would hold it back. Sure: the best
@@ -32,10 +33,10 @@ internal class SubtitleAutoSync(
     private val headers: Map<String, String>,
     private val audioIndex: Int,
     private val subtitlePath: String,
-    /** Delays learned before for this film and subtitle ([AutoSyncMemory]): (position s, delay ms). */
-    remembered: List<Pair<Double, Int>>,
-    /** A delay locked on at a position, to remember. */
-    private val onLocked: (position: Double, ms: Int) -> Unit,
+    /** Delays learned before for this film and subtitle ([AutoSyncMemory]). */
+    remembered: List<AutoSyncMemory.Point>,
+    /** The delays learned, whenever they change, to remember. */
+    private val save: (List<AutoSyncMemory.Point>) -> Unit,
     private val position: () -> Double,
     private val playing: () -> Boolean,
     /** The delay to show the subtitles with, ms, positive later; null: none (the viewer's own). */
@@ -89,15 +90,29 @@ internal class SubtitleAutoSync(
             buildCueMask(cues)
             Log.i(TAG, "Started: ${cues.size} lines, ${File(subtitlePath).extension} file, audio track ${audioIndex + 1}")
             if (memory.isNotEmpty()) {
-                Log.i(TAG, "Remembered ${memory.size} delays for this film and subtitle: " + memory.joinToString { "${it.first.roundToInt()} s ${it.second} ms" })
+                Log.i(TAG, "Remembered ${memory.size} delays for this film and subtitle: " + memory.joinToString { "${it.at.roundToInt()} s ${it.ms} ms" + if (it.sure) "" else " (likely)" })
                 say("Remembered (${memory.size} points), listening…")
             } else {
                 say("Listening…")
             }
             var lastRead = 0L
             var lastSteer = 0L
+            var lastPos = Double.NaN
+            var lastTick = 0L
             while (!stopped) {
                 val now = SystemClock.elapsedRealtime()
+                // A seek: what was heard before says nothing about here (subtitles for another cut are off scene by
+                // scene), and waiting out the interval left the old delay up for a minute and a half. Listened to at once.
+                // Not a skip of 10 or 30 s: that stays inside what was heard, and each would start a 2-minute read.
+                val here = position()
+                if (!lastPos.isNaN() && (here < lastPos - SEEK_S || here > lastPos + (now - lastTick) / 1000.0 * 3.0 + SEEK_S)) {
+                    Log.i(TAG, "Seek from ${lastPos.roundToInt()} s to ${here.roundToInt()} s: listening here at once")
+                    windows.clear()
+                    recent.clear()
+                    lastRead = 0L
+                }
+                lastPos = here
+                lastTick = now
                 val every = if (!locked) UNSURE_EVERY_MS else SURE_EVERY_MS
                 if (playing() && (lastRead == 0L || now - lastRead >= every)) {
                     lastRead = now
@@ -128,7 +143,7 @@ internal class SubtitleAutoSync(
     private fun readAt(at: Double) {
         // The first read takes 2 minutes from just before the playhead (the file is all there, ahead too): one read
         // is then usually enough for a likely delay. Later ones a minute at the playhead.
-        val first = reads == 0
+        val first = windows.isEmpty()
         val start = maxOf(0.0, if (first) at - 15.0 else at)
         val length = if (first) FIRST_WINDOW_S else WINDOW_S
         if (windows.any { abs(it.start - start) < 20.0 }) return
@@ -249,11 +264,13 @@ internal class SubtitleAutoSync(
             if (likely) {
                 model = r to refine(r, b)
                 Log.i(TAG, "Likely: ${fmt(delay)} s, checking")
-                // Kept too, so a film left before it was sure reopens with it; a sure delay here replaces it.
-                if (memory.none { abs(it.first - p) <= 45.0 }) {
+                // Kept too, as likely, so a film left before it was sure reopens with it: the newest likely one here
+                // (a wrong guess doesn't stay), and a sure delay replaces it.
+                if (memory.none { it.sure && abs(it.at - p) <= SAME_POINT_S }) {
                     val ms = (delayAt(p, r, model!!.second) * 1000).roundToInt()
-                    memory += p to ms
-                    onLocked(p, ms)
+                    memory.removeAll { abs(it.at - p) <= SAME_POINT_S }
+                    memory += AutoSyncMemory.Point(p, ms, sure = false)
+                    save(memory.toList())
                 }
             } else if (!locked) {
                 // No number while unsure: a guess from a stretch without talk looks like a wrong delay.
@@ -266,9 +283,13 @@ internal class SubtitleAutoSync(
         model = r to fine
         lastSurePos = p
         val lockedMs = (delayAt(p, r, fine) * 1000).roundToInt()
-        memory.removeAll { abs(it.first - p) <= 45.0 }
-        memory += p to lockedMs
-        onLocked(p, lockedMs)
+        // Likely delays around here that the sure fit puts more than a second elsewhere were wrong guesses.
+        memory.removeAll {
+            abs(it.at - p) <= SAME_POINT_S ||
+                (!it.sure && abs(it.at - p) <= 300.0 && abs(it.ms - delayAt(it.at, r, fine) * 1000) > 1000)
+        }
+        memory += AutoSyncMemory.Point(p, lockedMs, sure = true)
+        save(memory.toList())
         Log.i(TAG, "Model: subtitle time t shows at ${RATIO_NAMES[bestI]}·t ${fmt(fine)} s (refined from ${fmt(b)} s)")
     }
 
@@ -298,10 +319,10 @@ internal class SubtitleAutoSync(
         val p = position()
         val live = model
         val fresh = live != null && lastSurePos.let { it != null && abs(p - it) <= 120.0 }
-        val near = memory.minByOrNull { abs(it.first - p) }?.takeIf { abs(it.first - p) <= 90.0 }
+        val near = memory.minByOrNull { abs(it.at - p) }?.takeIf { abs(it.at - p) <= 90.0 }
         val (ms, how) = when {
             fresh -> (delayAt(p, live!!.first, live.second) * 1000).roundToInt() to "live"
-            near != null -> near.second to "remembered"
+            near != null -> near.ms to (if (near.sure) "remembered" else "likely")
             // Far from where the fit was last sure: its delay there, held. A speed ratio carried on past the evidence
             // drifted the delay the wrong way.
             live != null -> (delayAt(lastSurePos ?: p, live.first, live.second) * 1000).roundToInt() to "live"
@@ -314,7 +335,7 @@ internal class SubtitleAutoSync(
         val r = if (how == "live") live!!.first else 1.0
         val ratio = RATIO_NAMES[RATIOS.indices.first { RATIOS[it] == r }]
         say("Delay ${fmt(ms / 1000.0)} s" + (if (r != 1.0) " (fps $ratio)" else "") +
-            if (how == "remembered") " (remembered)" else if (!locked) " (likely, checking)" else "")
+            if (how == "remembered") " (remembered)" else if (how == "likely" || !locked) " (likely, checking)" else "")
         // Small follow-up steps (a drift followed) only with Debug logging; the first and big changes always.
         val line = "Applied ${ms} ms at ${p.roundToInt()} s, $how" + if (last != null) " (was $last ms)" else ""
         if (last == null || abs(ms - last) >= 500) Log.i(TAG, line) else Log.d(TAG, line)
@@ -337,7 +358,15 @@ internal class SubtitleAutoSync(
 
     /** SRT, WebVTT and ASS/SSA lines; lines of only sound notes ([door closes], ♪ ...) and empty ones left out. */
     private fun parseCues(file: File): List<Cue> {
-        val text = file.readText(Charsets.UTF_8)
+        val bytes = file.readBytes()
+        fun bom(vararg b: Int) = bytes.size >= b.size && b.indices.all { bytes[it].toInt() and 0xFF == b[it] }
+        // UTF-16 by its mark (as Windows tools save it); else UTF-8, where another codepage's letters come out wrong
+        // but the times, all this needs, are plain digits.
+        val text = when {
+            bom(0xFF, 0xFE) -> String(bytes, Charsets.UTF_16LE)
+            bom(0xFE, 0xFF) -> String(bytes, Charsets.UTF_16BE)
+            else -> String(bytes, Charsets.UTF_8)
+        }.removePrefix("\uFEFF")
         val out = ArrayList<Cue>()
         val ass = text.contains("[Events]")
         if (ass) {
@@ -347,10 +376,10 @@ internal class SubtitleAutoSync(
                 if (parts.size < 10) continue
                 val a = assTime(parts[1].trim()) ?: continue
                 val z = assTime(parts[2].trim()) ?: continue
-                if (spoken(parts[9].replace(Regex("""\{[^}]*\}"""), "").replace("\\N", " "))) out += Cue(a, z)
+                if (spoken(parts[9].replace(ASS_OVERRIDE, "").replace("\\N", " "))) out += Cue(a, z)
             }
         } else {
-            val blocks = text.replace("\r", "").split(Regex("\n\\s*\n"))
+            val blocks = text.replace("\r", "").split(BLANK_LINE)
             for (block in blocks) {
                 val lines = block.lines()
                 val at = lines.indexOfFirst { "-->" in it }
@@ -365,18 +394,18 @@ internal class SubtitleAutoSync(
     }
 
     private fun spoken(raw: String): Boolean {
-        val t = raw.replace(Regex("<[^>]*>"), "").replace(Regex("""\[[^\]]*\]|\([^)]*\)"""), "").replace("♪", "").replace("♫", "").trim()
+        val t = raw.replace(TAG_MARKUP, "").replace(SOUND_NOTE, "").replace("♪", "").replace("♫", "").trim()
         return t.any { it.isLetterOrDigit() }
     }
 
     private fun srtTime(s: String): Double? {
-        val m = Regex("""^(?:(\d+):)?(\d{1,2}):(\d{1,2})[,.](\d{1,3})$""").find(s) ?: return null
+        val m = SRT_TIME.find(s) ?: return null
         val (h, mi, se, ms) = m.destructured
         return (h.ifEmpty { "0" }.toInt() * 3600 + mi.toInt() * 60 + se.toInt()) + ms.padEnd(3, '0').toInt() / 1000.0
     }
 
     private fun assTime(s: String): Double? {
-        val m = Regex("""^(\d+):(\d{1,2}):(\d{1,2})[.](\d{1,3})$""").find(s) ?: return null
+        val m = ASS_TIME.find(s) ?: return null
         val (h, mi, se, frac) = m.destructured
         return h.toInt() * 3600 + mi.toInt() * 60 + se.toInt() + frac.toInt() / (if (frac.length == 2) 100.0 else if (frac.length == 1) 10.0 else 1000.0)
     }
@@ -386,7 +415,15 @@ internal class SubtitleAutoSync(
         private const val FRAME_S = 0.02
         private const val BIN_S = 0.1
         private const val WINDOW_S = 60.0
-        private const val READ_LIMIT_MS = 45_000
+        private const val READ_LIMIT_MS = 70_000
+        private const val SAME_POINT_S = 45.0
+        private const val SEEK_S = 45.0
+        private val ASS_OVERRIDE = Regex("""\{[^}]*\}""")
+        private val BLANK_LINE = Regex("\n\\s*\n")
+        private val TAG_MARKUP = Regex("<[^>]*>")
+        private val SOUND_NOTE = Regex("""\[[^\]]*\]|\([^)]*\)""")
+        private val SRT_TIME = Regex("""^(?:(\d+):)?(\d{1,2}):(\d{1,2})[,.](\d{1,3})$""")
+        private val ASS_TIME = Regex("""^(\d+):(\d{1,2}):(\d{1,2})[.](\d{1,3})$""")
         private const val MAX_SHIFT_S = 60.0
         private val SHIFTS = (2 * MAX_SHIFT_S / BIN_S).roundToInt() + 1
         private const val UNSURE_EVERY_MS = 30_000L
