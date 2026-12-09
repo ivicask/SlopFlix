@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -190,16 +191,20 @@ class AppIconPickerStore(
     private val scope: CoroutineScope,
     /** Shows a message over the app ([com.edde746.plezy.app.AppSession.notify]): a switch the system refused. */
     private val notify: (String) -> Unit,
+    /** Every icon is anyone's to pick, whatever the build's perks (SlopFlix). */
+    private val free: Boolean = false,
 ) {
+    private val unlocked: StateFlow<Boolean> = if (free) MutableStateFlow(true) else supporter.unlocked
+
     private val mutableEvents = Channel<AppIconPickerEvent>(Channel.BUFFERED)
     private var applying = false
     private var waitingForSupporter: String? = null
 
     val events: Flow<AppIconPickerEvent> = mutableEvents.receiveAsFlow()
 
-    val state: StateFlow<AppIconPickerUiState> = combine(appIcons.state, supporter.unlocked) { icons, unlocked ->
+    val state: StateFlow<AppIconPickerUiState> = combine(appIcons.state, unlocked) { icons, unlocked ->
         stateOf(icons.supported, icons.currentId, unlocked)
-    }.stateIn(scope, SharingStarted.Eagerly, stateOf(appIcons.state.value.supported, appIcons.state.value.currentId, supporter.unlocked.value))
+    }.stateIn(scope, SharingStarted.Eagerly, stateOf(appIcons.state.value.supported, appIcons.state.value.currentId, unlocked.value))
 
     /** The picker shows: the icon the home screen has now. */
     fun refresh() {
@@ -209,7 +214,7 @@ class AppIconPickerStore(
     fun choose(id: String) {
         if (applying || id == appIcons.state.value.currentId) return
         applying = true
-        if (id != AppIconCatalog.DEFAULT_ID && !supporter.unlocked.value) {
+        if (id != AppIconCatalog.DEFAULT_ID && !unlocked.value) {
             waitingForSupporter = id
             mutableEvents.trySend(AppIconPickerEvent.OpenSupporter)
             return
@@ -221,7 +226,7 @@ class AppIconPickerStore(
     fun supporterSheetClosed() {
         val id = waitingForSupporter ?: return
         waitingForSupporter = null
-        if (supporter.unlocked.value) apply(id) else applying = false
+        if (unlocked.value) apply(id) else applying = false
     }
 
     private fun apply(id: String) {
@@ -235,7 +240,7 @@ class AppIconPickerStore(
     }
 
     private fun stateOf(supported: Boolean, currentId: String, unlocked: Boolean) = AppIconPickerUiState(
-        shown = supported && supporter.available,
+        shown = supported && (free || supporter.available),
         currentLabel = AppIconCatalog.byId(currentId)?.label ?: T.appIcon.defaultIcon,
         tiles = AppIconCatalog.options.map { AppIconTileUi(it.id, it.label, it.id == currentId, !it.isDefault && !unlocked) },
         lockedHint = if (unlocked) null else T.appIcon.lockedHint,

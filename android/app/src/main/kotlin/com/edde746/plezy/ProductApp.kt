@@ -112,6 +112,14 @@ internal class ProductApp(
             if (!store.isSet(settings.shelfCardScale)) store.set(settings.shelfCardScale, 120)
             if (!store.isSet(settings.libraryDensity)) store.set(settings.libraryDensity, 2)
         }
+        // A phone or tablet keeps its artwork in memory while a video plays (a setting never set only): it has the
+        // memory, and back from the player Home showed its cards empty until they were read from storage again. A TV
+        // box frees it, as before: its player needs the room.
+        if (!platform.isTelevision) boot.graph.scope.launch {
+            val setting = com.edde746.plezy.settings.AppSettings.freeArtworkOnPlayback
+            val store = boot.graph.data.deviceSettings
+            if (!store.isSet(setting)) store.set(setting, false)
+        }
         // Diagnostic build: the Home row card size reaches the UI as it changes.
         boot.graph.scope.launch {
             boot.graph.data.deviceSettings.observe(com.edde746.plezy.settings.AppSettings.shelfCardScale)

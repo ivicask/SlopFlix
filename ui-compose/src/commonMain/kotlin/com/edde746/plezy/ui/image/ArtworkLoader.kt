@@ -134,6 +134,8 @@ private val usedMarks by lazy { Executors.newSingleThreadExecutor { Thread(it, "
  * 14 days count from the last time it was shown, not from its download. Artwork seen every day is never fetched again.
  */
 private fun markUsed(cache: DiskCache, key: String) {
+    // Once per artwork while the app runs: the mark is good for a day, and looking it up is disk work.
+    if (!markedUsed.add(key)) return
     usedMarks.execute {
         try {
             cache.openSnapshot(key)?.use { snapshot ->
@@ -147,6 +149,8 @@ private fun markUsed(cache: DiskCache, key: String) {
 }
 
 private const val USED_MARK_EVERY_MS = 24L * 60 * 60 * 1000
+
+private val markedUsed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
 /**
  * The reduced tier's decoding: two images at a time on threads at Android's background priority, so a weak box's
@@ -183,7 +187,14 @@ internal fun openArtworkDiskCache(directory: File): DiskCache? {
         return null
     }
     val path = directory.toOkioPath()
-    sweepArtworkCache(FileSystem.SYSTEM, path, Clock.System.now().toEpochMilliseconds())
+    // The sweep reads every entry's time (thousands of files, before the first artwork shows): once a day is enough
+    // for evictions counted in days.
+    val swept = File(directory.parentFile, "${directory.name}.swept")
+    val now = Clock.System.now().toEpochMilliseconds()
+    if (now - swept.lastModified() !in 0..SWEEP_EVERY_MS) {
+        sweepArtworkCache(FileSystem.SYSTEM, path, now)
+        runCatching { if (!swept.exists()) swept.createNewFile(); swept.setLastModified(now) }
+    }
     return HeldDiskCache(DiskCache.Builder().directory(path).build(), channel)
 }
 
@@ -209,6 +220,7 @@ private object SuccessOnlyCacheStrategy : CacheStrategy {
 }
 
 private const val TAG = "artwork"
+private const val SWEEP_EVERY_MS = 24L * 60 * 60 * 1000
 
 /**
  * The app's decoded images in memory (the [ProvideImageLoader] loader's memory cache), for memory pressure and the

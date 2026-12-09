@@ -70,8 +70,7 @@ data class SettingsFacts(
     val supportsPip: Boolean get() = (android || os == DevicePlatform.IOS || os == DevicePlatform.IPADOS || macos) && !tv && !appleTv
 
     /** The app icon can change: iOS, tvOS and Android. */
-    // SlopFlix ships one icon: nothing to pick on Android.
-    val appIconsSupported: Boolean get() = ios
+    val appIconsSupported: Boolean get() = ios || android
 
     /** Passthrough is offered: Apple, Windows, Linux and Android TV. */
     val supportsAudioPassthrough: Boolean get() = ios || desktopOs || androidTv

@@ -32,8 +32,26 @@ internal class HomeSnapshot(
 class HomeSnapshots(private val directory: String) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
 
-    private fun path(profileId: String?): Path =
-        Path(directory, "home-snapshot-${(profileId ?: "default").replace(Regex("[^A-Za-z0-9_-]"), "_")}.json")
+    private fun name(profileId: String?) = "home-snapshot-${(profileId ?: "default").replace(Regex("[^A-Za-z0-9_-]"), "_")}.json"
+
+    private fun path(profileId: String?): Path = Path(directory, name(profileId))
+
+    /** Deletes the snapshots of profiles other than [profileIds] (removed, signed out): their Home is not shown again. */
+    internal fun keepOnly(profileIds: Collection<String?>) {
+        val kept = profileIds.mapTo(HashSet()) { name(it) }
+        try {
+            for (file in SystemFileSystem.list(Path(directory))) {
+                // A snapshot being written (its .tmp) belongs to its profile.
+                if (file.name.startsWith("home-snapshot-") && file.name.removeSuffix(".tmp") !in kept) SystemFileSystem.delete(file, mustExist = false)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG) { "Home snapshots not cleared: ${e::class.simpleName}" }
+        }
+    }
+
+    /** What the cards don't show (cast, crew, tags) is left out: a smaller file, read sooner at the next start. */
+    private fun MediaItem.forCard(): MediaItem =
+        copy(roles = null, writers = null, directors = null, producers = null, countries = null, labels = null, styles = null, moods = null)
 
     internal fun read(profileId: String?): HomeSnapshot? {
         val path = path(profileId)
@@ -51,9 +69,14 @@ class HomeSnapshots(private val directory: String) {
     internal fun write(profileId: String?, snapshot: HomeSnapshot) {
         val path = path(profileId)
         val temp = Path(directory, path.name + ".tmp")
+        val slim = HomeSnapshot(
+            snapshot.onDeck.map { it.forCard() },
+            snapshot.hasMore,
+            snapshot.hubs.map { hub -> hub.copy(items = hub.items.map { it.forCard() }) },
+        )
         try {
             SystemFileSystem.createDirectories(Path(directory))
-            SystemFileSystem.sink(temp).buffered().use { it.writeString(json.encodeToString(HomeSnapshot.serializer(), snapshot)) }
+            SystemFileSystem.sink(temp).buffered().use { it.writeString(json.encodeToString(HomeSnapshot.serializer(), slim)) }
             SystemFileSystem.atomicMove(temp, path)
         } catch (e: Exception) {
             Log.w(TAG) { "Home snapshot not saved: ${e::class.simpleName}" }

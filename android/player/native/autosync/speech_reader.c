@@ -165,7 +165,10 @@ JNIEXPORT jbyteArray JNICALL Java_com_edde746_plezy_nova_SpeechReader_nativeRead
     jbyteArray result = NULL;
     char err[96] = "";
     int64_t t_open = 0, t_seek = 0, bytes = 0;
-    int nch = 0, center = -1, decoded = 0, packets = 0;
+    int nch = 0, center = -1, decoded = 0, packets = 0, throttled = 0;
+    long heard = 0;                                                  // samples from start that hold decoded audio
+    const char *cut = NULL;
+    AVChannelLayout layout = {0};
     const char *codec = "?";
 
     int stream = -1, r = 0, held = 0;
@@ -256,17 +259,29 @@ JNIEXPORT jbyteArray JNICALL Java_com_edde746_plezy_nova_SpeechReader_nativeRead
     for (unsigned i = 0; i < fc->nb_streams; i++) fc->streams[i]->discard = (int)i == stream ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
 
     const int total = (int)(duration * RATE);
-    const int frames = total / FRAME_N;
+    int frames = total / FRAME_N;
     pcm = calloc(total, sizeof(float));
+    if (!pcm) { snprintf(err, sizeof err, "out of memory"); goto done; }
     const double tb = av_q2d(st->time_base);
     int fmt = -1, rate = 0;
-    AVChannelLayout layout = {0};
     int finished = 0;
-    // However it sought, one read may not download more than this (a 60 s stretch of a 4K remux is ~150 MB).
+    // However it sought, one read may not download more than this: a high-bitrate film (a 4K remux is 8 MB a second)
+    // gives a shorter stretch, what was decoded up to there (the mask ends where the audio does).
     const int64_t bytes0 = fc->pb ? fc->pb->bytes_read : 0;
+    // A film over 20 Mbit/s is read at 5 MB a second at most: read flat out on its own connection, it would take the
+    // line from the film that is playing.
+    const int64_t file_size = fc->pb ? avio_size(fc->pb) : -1;
+    const double file_dur = fc->duration > 0 ? fc->duration / (double)AV_TIME_BASE : 0.0;
+    const double file_rate = fc->bit_rate > 0 ? fc->bit_rate / 8.0 : (file_size > 0 && file_dur > 0 ? file_size / file_dur : 0.0);
+    throttled = file_rate > 2500000.0;
+    const int64_t t_read0 = now_ms();
     while (!finished && (held || av_read_frame(fc, pkt) >= 0)) {
         held = 0;
-        if (fc->pb && fc->pb->bytes_read - bytes0 > (200LL << 20)) { snprintf(err, sizeof err, "read over 200 MB: stopped"); av_packet_unref(pkt); goto done; }
+        if (fc->pb && fc->pb->bytes_read - bytes0 > (300LL << 20)) { cut = "300 MB"; av_packet_unref(pkt); break; }
+        if (throttled && fc->pb) {
+            const int64_t due = (fc->pb->bytes_read - bytes0) / 5000 - (now_ms() - t_read0);   // ms ahead of 5 MB/s
+            if (due > 20 && !g_abort) { struct timespec ts = { 0, (long)(due > 200 ? 200 : due) * 1000000L }; nanosleep(&ts, NULL); }
+        }
         if (pkt->stream_index != stream) { av_packet_unref(pkt); continue; }
         packets++;
         if (avcodec_send_packet(dc, pkt) < 0) { av_packet_unref(pkt); continue; }
@@ -303,29 +318,39 @@ JNIEXPORT jbyteArray JNICALL Java_com_edde746_plezy_nova_SpeechReader_nativeRead
                 else { v = 0.0f; for (int c = 0; c < nch; c++) v += tmp[c][i]; v /= nch > 0 ? nch : 1; }
                 pcm[pos] = v;
             }
+            if (pos > heard) heard = pos > total ? total : pos;
             decoded++;
             av_frame_unref(frame);
         }
     }
     if (fc->pb) bytes = fc->pb->bytes_read;
     if (decoded == 0) { snprintf(err, sizeof err, g_abort ? "stopped" : (now_ms() > g_deadline_ms ? "time limit" : "no audio decoded")); goto done; }
+    // Stopped before the stretch's end (the byte limit, the time limit, a dropped connection): what was heard counts,
+    // the rest is not silence. Under 20 s is too little to place.
+    if (!finished && heard / FRAME_N < frames) {
+        if (!cut) cut = g_abort ? "stopped" : (now_ms() > g_deadline_ms ? "the time limit" : "the file's end");
+        frames = (int)(heard / FRAME_N);
+        if (g_abort || frames < 20 * 1000 / FRAME_MS) { snprintf(err, sizeof err, "%s after %d s of audio", cut, frames * FRAME_MS / 1000); goto done; }
+    } else cut = NULL;
 
     unsigned char *mask = malloc(frames);
+    if (!mask) { snprintf(err, sizeof err, "out of memory"); goto done; }
     float noise = 0.0f, thr = 0.0f;
     const int64_t t_vad = now_ms();
-    float share = detect_speech(pcm, total, mask, frames, &noise, &thr);
+    float share = detect_speech(pcm, frames * FRAME_N, mask, frames, &noise, &thr);
     result = (*env)->NewByteArray(env, frames);
     (*env)->SetByteArrayRegion(env, result, 0, frames, (const jbyte *)mask);
     free(mask);
     snprintf(g_info, sizeof g_info,
         "%s, seek by %s%s; codec %s, %d ch, %s; %.1f MB read in %lld ms (open %lld ms, seek %lld ms, speech detection %lld ms); "
-        "%d packets, %d frames decoded; noise %.1f dB, threshold %.1f dB, speech %.0f%%",
+        "%d packets, %d frames decoded, %d s heard%s%s%s%s; noise %.1f dB, threshold %.1f dB, speech %.0f%%",
         fc->iformat ? fc->iformat->name : "?", seek_how, byte_tries ? (landed >= 0 ? " (landed ok)" : "") : "",
         codec, nch, center >= 0 ? "centre channel" : "channels mixed", bytes / 1048576.0, (long long)(now_ms() - t0),
-        (long long)t_open, (long long)t_seek, (long long)(now_ms() - t_vad), packets, decoded, noise, thr, share * 100.0f);
-    av_channel_layout_uninit(&layout);
+        (long long)t_open, (long long)t_seek, (long long)(now_ms() - t_vad), packets, decoded, frames * FRAME_MS / 1000,
+        cut ? " (cut short by " : "", cut ? cut : "", cut ? ")" : "", throttled ? ", read at 5 MB/s" : "", noise, thr, share * 100.0f);
 
 done:
+    av_channel_layout_uninit(&layout);
     if (!result) {
         if (fc && fc->pb) bytes = fc->pb->bytes_read;
         snprintf(g_info, sizeof g_info, "failed: %s (codec %s, %.1f MB read in %lld ms)", err[0] ? err : "unknown", codec,

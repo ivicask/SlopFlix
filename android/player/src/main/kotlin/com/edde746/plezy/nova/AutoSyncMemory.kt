@@ -8,14 +8,13 @@ import java.security.MessageDigest
 /**
  * What subtitle auto-sync learned, per video file and subtitle file: whether it was on, and the delay it locked on at
  * points of the film. A film opened again (resumed, or reopened after a dropped connection) with the same subtitle
- * starts with auto-sync on and the delay of where it is, at once. Stored under a hash of the two files' paths (no
- * address, no token); the 100 most recent films are kept.
+ * starts with auto-sync on and the delay of where it is, at once. Stored under a hash of the video's path and the
+ * subtitle's contents (no address, no token); the 100 most recent films are kept.
  */
 internal object AutoSyncMemory {
     private const val PREFS = "autosync-memory"
     private const val KEEP = 100
     private const val MAX_POINTS = 300
-    private const val SAME_POINT_S = 45.0
 
     /** The path of a URL or file, without host and query: the same for a film whichever address served it. */
     fun pathOf(url: String): String = url.substringBefore('?').let { if ("://" in it) "/" + it.substringAfter("://").substringAfter('/') else it }
@@ -51,18 +50,20 @@ internal object AutoSyncMemory {
         write(context, key, entry.put("on", on))
     }
 
-    /** The delays learned: (position s, delay ms), by position. */
-    fun points(context: Context, key: String): List<Pair<Double, Int>> {
+    /** A delay learned at [at] seconds of the film; not [sure]: a likely one, shown while it was still checking. */
+    class Point(val at: Double, val ms: Int, val sure: Boolean = true)
+
+    /** The delays learned, by position. */
+    fun points(context: Context, key: String): List<Point> {
         val a = read(context, key)?.optJSONArray("p") ?: return emptyList()
-        return (0 until a.length()).mapNotNull { i -> a.optJSONArray(i)?.let { it.getDouble(0) to it.getInt(1) } }
+        return (0 until a.length()).mapNotNull { i -> a.optJSONArray(i)?.let { Point(it.getDouble(0), it.getInt(1), it.optInt(2, 1) != 0) } }
     }
 
-    /** A delay locked on at [position]; replaces what was learned within 45 s of it. */
+    /** The delays learned, replacing those kept. */
     @Synchronized
-    fun addPoint(context: Context, key: String, position: Double, ms: Int) {
-        val kept = points(context, key).filter { kotlin.math.abs(it.first - position) > SAME_POINT_S } + (position to ms)
+    fun setPoints(context: Context, key: String, points: List<Point>) {
         val a = JSONArray()
-        kept.sortedBy { it.first }.takeLast(MAX_POINTS).forEach { a.put(JSONArray().put(it.first).put(it.second)) }
+        points.sortedBy { it.at }.takeLast(MAX_POINTS).forEach { a.put(JSONArray().put(it.at).put(it.ms).put(if (it.sure) 1 else 0)) }
         write(context, key, (read(context, key) ?: JSONObject().put("on", true)).put("p", a))
     }
 }

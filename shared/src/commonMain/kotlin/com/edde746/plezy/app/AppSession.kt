@@ -274,13 +274,14 @@ class AppSession(
     )
 
     /** The home-screen icon; it falls back to the default when the entitlement is revoked. */
-    val appIcons = AppIcons(supporterPlatform.appIcons?.takeIf { supporter.available }, supporter.unlocked, scope)
+    // SlopFlix: the icons are free to pick in every build, so nothing unlocks or revokes them.
+    val appIcons = AppIcons(supporterPlatform.appIcons, MutableStateFlow(true), scope)
 
     /** The Supporter sheet and Settings' top tile (purchasable builds). */
     val supporterSheet = SupporterSheetStore(supporter, offersAppIcons = supporterPlatform.appIcons != null, scope)
 
     /** Settings › Appearance's App icon row and picker. */
-    val appIconPicker = AppIconPickerStore(appIcons, supporter, scope, ::notify)
+    val appIconPicker = AppIconPickerStore(appIcons, supporter, scope, ::notify, free = true)
 
     /** Where Settings' donation tile links ([SupporterPlatform.donationUrl]); null where the build has no donation tile. */
     val donationUrl: String? = supporterPlatform.donationUrl
@@ -1013,6 +1014,12 @@ class AppSession(
     val discover: StateFlow<DiscoverStore> = mutableDiscover.asStateFlow()
 
     init {
+        // Home's snapshots of profiles no longer on the device go (the default and the active one always stay).
+        scope.launch {
+            combine(profiles.hydrated, profiles.profiles, profiles.active) { hydrated, all, active -> if (hydrated) all.map { it.id } + active?.id + null else null }
+                .distinctUntilChanged()
+                .collect { ids -> if (ids != null) withContext(Dispatchers.IO) { homeSnapshots.keepOnly(ids) } }
+        }
         // "Use Home Layout" switches between the servers' home hubs and per-library hubs: Home reloads its hubs.
         scope.launch {
             graph.data.deviceSettings.observe(AppSettings.useGlobalHubs).drop(1).collect { mutableDiscover.value.load() }
