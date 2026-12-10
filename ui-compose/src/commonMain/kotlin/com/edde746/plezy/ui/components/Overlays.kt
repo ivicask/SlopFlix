@@ -1,5 +1,6 @@
 package com.edde746.plezy.ui.components
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animate
@@ -12,6 +13,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.focusable
+import com.edde746.plezy.ui.focus.focusReach
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
@@ -473,6 +478,24 @@ private class TopFocus {
 private fun Modifier.sidePanel(): Modifier = widthIn(min = 480.dp).fillMaxWidth(0.4f).fillMaxHeight()
 
 /**
+ * A docked panel's edge towards the screen: [color] easing out to clear over [SOFT_EDGE] beyond the panel's start, so
+ * the panel has no hard line down the screen (as the top bar fades from the top of the screen).
+ */
+private fun Modifier.softStartEdge(color: androidx.compose.ui.graphics.Color): Modifier = drawBehind {
+    val reach = SOFT_EDGE.toPx()
+    val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val from = if (rtl) size.width + reach else -reach
+    val to = if (rtl) size.width else 0f
+    drawRect(
+        androidx.compose.ui.graphics.Brush.horizontalGradient(*fadeStops(color, 0f, 1f, from = 0f, to = color.alpha), startX = from, endX = to),
+        topLeft = androidx.compose.ui.geometry.Offset(minOf(from, to), 0f),
+        size = androidx.compose.ui.geometry.Size(reach, size.height),
+    )
+}
+
+private val SOFT_EDGE = 72.dp
+
+/**
  * A dialog: a scrim that dismisses on click (unless not [dismissOnScrim]: a dialog only its buttons and Back close),
  * a card (on TV a panel docked along the right edge, as [PlezySheet]'s) that keeps keyboard and D-pad focus inside it, and Back (Esc,
  * the remote's Back) dismissing it. Focus moves to [initialFocus], else to the card's first control, and goes there
@@ -567,7 +590,8 @@ private fun OverlayCard(
                 .focusRequester(cardFocus)
                 .focusProperties { onExit = { if (!focus.closed) cancelFocusChange() } }
                 .focusGroup()
-                .background(PlezyColors.Surface, if (docked) RectangleShape else MaterialTheme.shapes.extraLarge)
+                .then(if (docked) Modifier.softStartEdge(PlezyColors.Panel) else Modifier)
+                .background(PlezyColors.Panel, if (docked) RectangleShape else MaterialTheme.shapes.extraLarge)
                 .then(fit.modifier(padding)),
             verticalArrangement = fit.arrangement,
         ) {
@@ -739,6 +763,44 @@ fun PlezySheet(
     }
 }
 
+/**
+ * Long text whole on TV (an overview, a bio), titled [title]: one focus stop in a sheet that Up and Down scroll by half
+ * its height (a remote can't scroll text with nothing in it to focus). Harness names `<probe>.sheet`, `<probe>.text`.
+ */
+@Composable
+fun TextSheet(title: String, text: String, probe: String, onDismiss: () -> Unit) {
+    val scroll = rememberScrollState()
+    val focus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    PlezySheet(onDismiss = onDismiss, title = title, initialFocus = focus, probe = "$probe.sheet", contentTitle = true) {
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(scroll)
+                .padding(horizontal = 16.dp, vertical = LocalPlezyDimens.current.focusReach),
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyLarge.contentDirection(),
+                modifier = Modifier
+                    .focusRequester(focus)
+                    .onKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        val by = when {
+                            event.key == Key.DirectionDown && scroll.canScrollForward -> scroll.viewportSize / 2f
+                            event.key == Key.DirectionUp && scroll.canScrollBackward -> -scroll.viewportSize / 2f
+                            else -> return@onKeyEvent false
+                        }
+                        scope.launch { scroll.animateScrollBy(by) }
+                        true
+                    }
+                    .focusable()
+                    .layoutProbe("$probe.text"),
+            )
+        }
+    }
+}
+
 @Composable
 private fun SheetFrame(
     shown: MutableTransitionState<Boolean>,
@@ -836,7 +898,7 @@ private fun SheetFrame(
                 val top = if (tv) 32.dp else 16.dp
                 // The header line can stand taller than the button (the music queue's icons): the button centres on it.
                 var headerHeight by remember { mutableStateOf(0.dp) }
-                Box(modifier.sidePanel().then(trap).background(PlezyColors.Surface)) {
+                Box(modifier.sidePanel().then(trap).softStartEdge(PlezyColors.Panel).background(PlezyColors.Panel)) {
                     Column(
                         Modifier.fillMaxSize().padding(start = start, end = end + after, top = top + above, bottom = (if (tv) TvSafeVertical else 16.dp) + below),
                         verticalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 8.dp),
@@ -1091,7 +1153,7 @@ private fun BottomSheetBody(
                 },
             )
             // On TV a card clear of the bottom edge, rounded all round.
-            .background(PlezyColors.Surface, if (tv) CardShape else SheetShape)
+            .background(PlezyColors.Panel, if (tv) CardShape else SheetShape)
             .padding(start = padding, end = padding, bottom = below + if (tv) 24.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

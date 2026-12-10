@@ -6,19 +6,25 @@ import kotlinx.coroutines.CoroutineScope
 
 /**
  * Settings → About: "Version {version}" and the description above the groups ([SettingsPageUiState.header]:
- * the version line, then the description), what SlopFlix is built on (Plezy, Nova Video Player, FFmpeg, with links),
- * then Open Source Licenses.
+ * the version line, then the description, then where the secrets lie unencrypted when [unprotectedSecrets] names a
+ * file), what SlopFlix is built on (Plezy, Nova Video Player, FFmpeg, with links), then Open Source Licenses. Plezy's
+ * privacy policy is not linked: it is not SlopFlix's.
  */
 internal class AboutPage(
     settings: DeviceSettingsRepository,
     private val version: String,
+    private val unprotectedSecrets: String?,
     parentScope: CoroutineScope,
 ) : RowPageStore(settings, parentScope, { T.about.title }) {
     init {
         start(emptyList())
     }
 
-    override fun header(): String = "${T.about.versionLabel(version)}\n${T.about.appDescription}"
+    override fun header(): String = listOfNotNull(
+        T.about.versionLabel(version),
+        T.about.appDescription,
+        unprotectedSecrets?.let { T.about.secretsInFile(it) },
+    ).joinToString("\n")
 
     override fun build(rows: Rows): List<SettingsGroup> = listOf(
         SettingsGroup(
@@ -33,7 +39,9 @@ internal class AboutPage(
         SettingsGroup(
             "licenses",
             null,
-            listOf(rows.page(LICENSES, T.about.openSourceLicenses, T.about.viewLicensesDescription, SettingIcon.ARTICLE, SettingsPageId.LICENSES)),
+            listOf(
+                rows.page(LICENSES, T.about.openSourceLicenses, T.about.viewLicensesDescription, SettingIcon.ARTICLE, SettingsPageId.LICENSES),
+            ),
         ),
     )
 

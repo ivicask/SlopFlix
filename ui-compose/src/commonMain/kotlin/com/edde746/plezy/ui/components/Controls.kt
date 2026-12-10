@@ -59,6 +59,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -179,12 +180,13 @@ fun PlezySurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interactions = remember { MutableInteractionSource() }
-    val state = surfaceState(interactions, color, contentColor, enabled, drawnFocused)
+    val state = surfaceState(interactions, groupRest(shape, color), contentColor, enabled, drawnFocused)
     val target = if (hitTarget) rememberHitTarget() else null
     // Off TV a control resting in the primary fill keeps it focused and takes a ring; on TV it rests tinted.
     val restsPrimary = color == MaterialTheme.colorScheme.primary && !LocalPlezyDimens.current.focusGrows
     Box(
         modifier
+            .groupDivider(shape, color)
             .then(
                 when {
                     focusInset -> Modifier.focusInset(shape)
@@ -232,9 +234,10 @@ fun PlezyToggleSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interactions = remember { MutableInteractionSource() }
-    val state = surfaceState(interactions, color, contentColor, enabled, drawnFocused = false)
+    val state = surfaceState(interactions, groupRest(shape, color), contentColor, enabled, drawnFocused = false)
     Box(
         modifier
+            .groupDivider(shape, color)
             .clip(shape)
             .surfaceFill(state.fill, shape)
             .overlayOpener()
@@ -496,7 +499,8 @@ internal fun IconButtonStyle.colors(): Pair<Color, Color> = when (this) {
  * to override), with [contentDescription] for screen readers. Focus turns it the primary fill (and on TV grows it), as
  * every control; with [focusInset] (a round button in a row of chips, as tall as they are) it keeps its size and marks
  * focus with a ring inside its edge, as the chips do. On a touch screen it takes taps in a square of at least 48 dp
- * ([PlezySurface]'s `hitTarget`).
+ * ([PlezySurface]'s `hitTarget`). [busy]: its work is under way: a spinner in the icon's place, the button kept as it
+ * is (size, description, pressable).
  */
 @Composable
 fun PlezyIconButton(
@@ -511,6 +515,7 @@ fun PlezyIconButton(
     focusInset: Boolean = false,
     drawnFocused: Boolean = false,
     iconSize: Dp = size * 0.5f,
+    busy: Boolean = false,
 ) {
     val (color, content) = style.colors()
     PlezySurface(
@@ -526,7 +531,11 @@ fun PlezyIconButton(
         contentAlignment = Alignment.Center,
         hitTarget = true,
     ) {
-        Icon(icon, contentDescription = contentDescription, Modifier.size(iconSize))
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(iconSize).semantics { this.contentDescription = contentDescription }, color = LocalContentColor.current, strokeWidth = 2.dp)
+        } else {
+            Icon(icon, contentDescription = contentDescription, Modifier.size(iconSize))
+        }
     }
 }
 

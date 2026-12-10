@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,6 +61,47 @@ fun groupShape(index: Int, count: Int): Shape {
     val bottom = if (index == count - 1) Outer else Inner
     return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
+
+/** Whether [shape] is a group's row's: a [groupShape], or a lone row's (the group's outer corners all round). */
+private fun isGroupRow(shape: Shape): Boolean {
+    val round = shape as? RoundedCornerShape ?: return false
+    val outer = CornerSize(Outer)
+    val inner = CornerSize(Inner)
+    return (round.topStart == outer || round.topStart == inner) && (round.bottomStart == outer || round.bottomStart == inner)
+}
+
+/** A group's rows on the true-black theme: black as the page is, a grey hairline between them ([groupDivider]). */
+@Composable
+@ReadOnlyComposable
+private fun blackRows(shape: Shape, color: Color): Boolean =
+    color == PlezyColors.SurfaceHigh && PlezyColors.Background == Color.Black && isGroupRow(shape)
+
+/**
+ * The fill at rest of a row in [shape] asked to rest in [color]: on the true-black theme a group's row in the raised
+ * fill rests clear instead, so the list is black as the page is; anything else keeps [color].
+ */
+@Composable
+@ReadOnlyComposable
+fun groupRest(shape: Shape, color: Color): Color = if (blackRows(shape, color)) Color.Transparent else color
+
+/**
+ * With [groupRest]: a grey hairline in the gap under a row that another follows (one whose [shape] has the group's
+ * inner corners at its bottom), where the rows rest clear. Put before whatever clips the row.
+ */
+@Composable
+fun Modifier.groupDivider(shape: Shape, color: Color): Modifier {
+    if (!blackRows(shape, color) || (shape as RoundedCornerShape).bottomStart != CornerSize(Inner)) return this
+    val hairline = PlezyColors.Hairline
+    return drawBehind {
+        val y = size.height + GroupGap.toPx() / 2
+        drawLine(hairline, Offset(Outer.toPx(), y), Offset(size.width - Outer.toPx(), y), strokeWidth = 1.dp.toPx())
+    }
+}
+
+/** A row that isn't a control: a group's row's fill in [shape] ([groupRest], [groupDivider]). */
+@Composable
+fun Modifier.groupRowFill(shape: Shape): Modifier =
+    groupDivider(shape, PlezyColors.SurfaceHigh).background(groupRest(shape, PlezyColors.SurfaceHigh), shape)
 
 /** A connected group of rows: [content] draws them (each with its [groupShape]), [GroupGap] apart. */
 @Composable
@@ -185,7 +230,7 @@ fun GroupRow(
             grows = false,
         ) { body() }
     } else {
-        Box(modifier.fillMaxWidth().background(color, shape)) { body() }
+        Box(modifier.fillMaxWidth().groupDivider(shape, color).background(groupRest(shape, color), shape)) { body() }
     }
 }
 

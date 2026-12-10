@@ -99,7 +99,7 @@ object AppSettings {
     val novaDynamicAudioDelay = bool("nova_dynamic_audio_delay", true, SettingPolicy.NONE)
     val novaPlainHttp = bool("nova_plain_http", true, SettingPolicy.NONE)
     val novaCodepage = int("nova_codepage", 0, SettingPolicy.NONE)
-    val novaPulse = bool("nova_pulse", false, SettingPolicy.NONE)
+    val novaFramePulse = int("nova_frame_pulse", 0, SettingPolicy.NONE, 0..3)
     val novaSubScale = int("nova_sub_scale", 100, SettingPolicy.NONE, 50..200)
     val novaDoviMode = int("nova_dovi_mode", 0, SettingPolicy.NONE, 0..3)
 
@@ -109,7 +109,7 @@ object AppSettings {
             "passthrough" to novaPassthrough, "decoder" to novaDecoder, "audioDecoder" to novaAudioDecoder,
             "audioInterface" to novaAudioInterface, "downmix" to novaDownmix, "maxPcmChannels" to novaMaxPcmChannels,
             "extraCodecs" to novaExtraCodecs, "streamBufferMb" to novaStreamBufferMb, "dynamicAudioDelay" to novaDynamicAudioDelay,
-            "plainHttp" to novaPlainHttp, "codepage" to novaCodepage, "pulse" to novaPulse, "subScale" to novaSubScale, "doviMode" to novaDoviMode,
+            "plainHttp" to novaPlainHttp, "codepage" to novaCodepage, "framePulse" to novaFramePulse, "subScale" to novaSubScale, "doviMode" to novaDoviMode,
         )
     }
 

@@ -245,7 +245,7 @@ internal fun PlayerMenuPanel(
                 isTraversalGroup = true
             },
         shape = PanelShape,
-        color = PlezyColors.Surface,
+        color = PlezyColors.Panel,
         contentColor = PlezyColors.OnVideo,
     ) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
@@ -393,10 +393,14 @@ private fun PlayerMenuContent(
             // Back from More subtitles or the search, focus returns to its entry.
             val from = pages.from
             val backFromPage = from == PlayerMenu.MORE_SUBTITLES || from == PlayerMenu.SUBTITLE_SEARCH
+            // While the server transcodes, its subtitles (the source's) in place of the stream's; no second subtitle.
+            val source = state.sourceSubtitleTracks.isNotEmpty()
             TrackList(
-                state.subtitleTracks,
-                select = { PlayerCommand.SelectTrack(TrackKind.SUBTITLE, it.id) },
-                second = true,
+                if (source) state.sourceSubtitleTracks else state.subtitleTracks,
+                select = { track ->
+                    if (source) PlayerCommand.SelectSourceTrack(TrackKind.SUBTITLE, track.id?.toInt()) else PlayerCommand.SelectTrack(TrackKind.SUBTITLE, track.id)
+                },
+                second = !source,
                 initial,
                 focusSelected = !backFromPage,
                 onCommand,
@@ -549,6 +553,33 @@ private fun OptionList(
         }
         options.forEachIndexed { index, option ->
             OptionEntry(option, onCommand, if (index == focused) Modifier.focusRequester(initial) else Modifier)
+        }
+        // The Nova engine's Dolby Vision mode: the row opens its three choices under it, and the film reopens where it
+        // is in the one picked, so a film with both Dolby Vision and HDR10 can be watched either way.
+        val dovi by com.edde746.plezy.settings.WebRemoteInfo.doviMode.collectAsState()
+        dovi?.let { mode ->
+            var open by remember { mutableStateOf(false) }
+            val names = listOf(0 to "Automatic", 1 to "Off", 2 to "Forced")
+            val current = if (mode == 1 || mode == 2) mode else 0
+            OptionAction(
+                PlezyIcons.LightMode,
+                "Dolby Vision mode: ${names.first { it.first == current }.second} ${if (open) "▴" else "▾"}",
+                onClick = { open = !open },
+                Modifier.layoutProbe("player.option.doviMode"),
+            )
+            if (open) {
+                names.forEach { (value, name) ->
+                    OptionAction(
+                        PlezyIcons.LightMode,
+                        if (value == current) "      $name  ✓" else "      $name",
+                        onClick = {
+                            open = false
+                            if (value != current) com.edde746.plezy.settings.WebRemoteInfo.setDoviMode?.invoke(value)
+                        },
+                        Modifier.layoutProbe("player.option.doviMode.$value"),
+                    )
+                }
+            }
         }
     }
 }

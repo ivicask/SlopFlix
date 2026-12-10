@@ -511,6 +511,12 @@ data class EngineState(
      * what was read, even in a file it can't seek in. Null when no stretch holds the position.
      */
     val cacheStartSeconds: Double? = null,
+    /**
+     * How many bytes the engine has read of the file since it opened it (mpv's `demuxer-cache-state` `raw-input-bytes`).
+     * Unlike [cacheEndSeconds] it also grows while a seek reads without yielding packets, as one in a Matroska file
+     * without an index does when it reads up to the target to build one. Null until the engine reports it.
+     */
+    val inputBytes: Long? = null,
     val tracks: List<Track> = emptyList(),
     /**
      * The current file has shown its first frame: from mpv's first `playback-restart` after the file started (paused or
@@ -581,6 +587,11 @@ data class EngineState(
      * the film reopens where it was, paused, for the viewer to go on when they're back.
      */
     val screenLost: Boolean = false,
+    /**
+     * With [transportFault]: the engine asked for the film to be opened again where it is (an option that only applies
+     * at the open was changed), nothing failed. Such a reopen does not count against the stream recovery's attempts.
+     */
+    val reopenAsked: Boolean = false,
     /** mpv `file-size` of the current file: the bytes the transport holds the stream to; null for a stream without one. */
     val fileSizeBytes: Long? = null,
     /** mpv `file-format` of the current file, lavf's demuxer names ("matroska,webm", "hls"); null until it opened. */

@@ -207,6 +207,13 @@ internal class SubtitleAutoSync(
     private fun delayAt(p: Double, r: Double, b: Double) = p - (p - b) / r
 
     private fun fit(p: Double) {
+        // A read without usable talk adds no evidence: the fit would rest on the same reads as the last one and agree
+        // with it by itself, which once counted as "steady" and locked a +141 s delay heard from music alone.
+        if (windows.last().ownZ < MIN_READ_Z) {
+            Log.d(TAG, "Fit at ${p.roundToInt()} s skipped: nothing new heard")
+            if (!locked) say("Listening… (little talk here)")
+            return
+        }
         // Reads without usable talk (titles, music, silence) only add noise to the sum: left out (the last read
         // stands in when none has talk). On real audio this halved the wait after a quiet stretch.
         val used = windows.filter { it.ownZ >= MIN_READ_Z }.ifEmpty { listOf(windows.last()) }
@@ -253,7 +260,13 @@ internal class SubtitleAutoSync(
         // After the first lock a strong fit (z ≥ 4, well ahead) is enough on its own to follow a step: it was waiting
         // for z 5 while the delay stood 3.6 s off for minutes on a subtitle re-timed scene by scene.
         val strong = locked && z >= FOLLOW_Z && margin >= MIN_MARGIN
-        val sure = lines >= MIN_LINES && ((z >= MIN_Z && margin >= MIN_MARGIN) || strong || steady)
+        // Once locked, a jump far from the delay in use (more than BIG_JUMP_S here) needs a clear winner: agreeing fits
+        // and a strong one follow the steps of a re-timed subtitle, not a leap across minutes.
+        val current = model?.let { delayAt(p, it.first, it.second) }
+        val leap = locked && current != null && abs(delay - current) > BIG_JUMP_S
+        val clear = z >= MIN_Z && margin >= MIN_MARGIN
+        val sure = lines >= MIN_LINES && (clear || (!leap && (strong || steady)))
+        if (leap && !sure && (strong || steady)) Log.d(TAG, "A jump of ${fmt(delay - current!!)} s held back: not a clear winner")
         Log.d(TAG, "Fit at ${p.roundToInt()} s: ratio ${RATIO_NAMES[bestI]}, offset ${fmt(b)} s -> delay here ${fmt(delay)} s; " +
             "z ${String.format(java.util.Locale.ROOT, "%.1f", z)}, margin ${String.format(java.util.Locale.ROOT, "%.1f", margin)} (next best ${fmt(rivalDelay)} s), $lines lines heard; ${if (sure) (if (steady) "sure (steady)" else "sure") else "not sure"}")
         // Before the first lock, a clear enough best (z ≥ 2.5, ahead by 0.8) is shown at once as likely: tested on
@@ -439,6 +452,8 @@ internal class SubtitleAutoSync(
         private const val FOLLOW_Z = 4.0
         private const val MIN_MARGIN = 1.5
         private const val MIN_LINES = 6
+        /** Past this (s) from the delay in use, a locked fit moves only on a clear winner. */
+        private const val BIG_JUMP_S = 10.0
         private val RATIOS = doubleArrayOf(1.0, 25 / 23.976, 23.976 / 25, 25 / 24.0, 24 / 25.0, 24 / 23.976, 23.976 / 24)
         private val RATIO_NAMES = arrayOf("1", "25/23.976", "23.976/25", "25/24", "24/25", "24/23.976", "23.976/24")
 

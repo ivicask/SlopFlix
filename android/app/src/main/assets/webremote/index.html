@@ -286,7 +286,7 @@ function fmtT(s){if(s==null||isNaN(s))return'-:--';s=Math.max(0,Math.floor(s));c
 // Tabs
 let tab='browse';
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.s;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id==='s-'+tab));
-  if(tab==='settings'&&!$('settings').innerHTML)loadSettings();if(tab==='engine')loadNova();if(tab==='player'){pollPlayer();pollLook()}if(tab==='diag')drawCharts();if(tab==='browse'&&!$('browse').innerHTML)browseShow()});
+  if(tab==='settings')loadSettings();if(tab==='engine')loadNova();if(tab==='player'){pollPlayer();pollLook()}if(tab==='diag')drawCharts();if(tab==='browse'&&!$('browse').innerHTML)browseShow()});
 
 // Diagnostics
 let status=null,samples=[],lastSample=0,logs=[],lastLog=0;
@@ -540,7 +540,8 @@ const NOVA_OPTS=[
  ['streamBufferMb','Network buffer',[[0,'Nova default'],[32,'32 MB'],[64,'64 MB'],[128,'128 MB'],[200,'200 MB']],'Next film.'],
  ['plainHttp','Plex LAN links over plain http',[[true,'Yes'],[false,'No (https)']],'Next film.'],
  ['codepage','Text subtitle codepage',[[0,'Central European (1250)'],[1252,'Western (1252)'],[1251,'Cyrillic (1251)']],''],
- ['doviMode','Dolby Vision',[[0,'Auto'],[1,'Mode 1'],[2,'Mode 2'],[3,'Mode 3']],'Next film.'],
+ ['framePulse','Frame pulse (keeps films smooth on TV boxes)',[[0,'Automatic (on for TV devices)'],[1,'Off'],[2,'On'],[3,'On, drawn from the app thread']],'Applies at once.'],
+ ['doviMode','Dolby Vision mode',[[0,'Automatic'],[1,'Off'],[2,'Forced'],[3,'Mode 3 (as Automatic)']],'A playing film reopens where it is.'],
  ['extraCodecs','Extra HDMI codecs to claim',[[0,'None (trust the sink)'],[262144,'E-AC3 JOC (Atmos)'],[278528,'E-AC3 JOC + TrueHD'],[16384,'TrueHD']],'For sinks that under-report.'],
 ];
 let novaCfg={};
@@ -553,8 +554,11 @@ async function loadNova(){try{const r=await api('/api/nova');novaCfg=r.settings;
 
 pollStatus();pollSamples();pollLogs();browseShow();
 // Back from the background (phone screen on, tab shown again): refresh at once instead of waiting for the next polls.
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){pollStatus();pollPlayer();pollLook();pollUpd()}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){pollStatus();pollPlayer();pollLook();pollUpd();if(tab==='settings')loadSettings()}});
 setInterval(pollStatus,5000);setInterval(pollSamples,5000);setInterval(pollLogs,2500);setInterval(pollPlayer,1500);setInterval(pollLook,2500);applyTheme();setInterval(applyTheme,60000);setInterval(pollUpd,4000);pollUpd();
+// The settings page follows changes made elsewhere (the TV's menus, the Player tab): read again every few seconds,
+// unless a value is being stepped or a field of it has focus.
+setInterval(()=>{if(tab!=='settings'||document.visibilityState!=='visible'||stepTimer||stepRepeat)return;const a=document.activeElement;if(a&&$('settings').contains(a)&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))return;loadSettings()},3000);
 </script>
 </body>
 </html>

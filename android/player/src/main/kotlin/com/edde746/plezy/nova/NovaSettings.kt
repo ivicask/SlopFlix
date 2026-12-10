@@ -44,8 +44,11 @@ object NovaSettings {
     /** Subtitle codepage for non-UTF-8 text subtitles; 0 follows the locale (1250 for hr). */
     const val KEY_CODEPAGE = "codepage"
 
-    /** Diagnostic 2×2 px redraw every frame over the video plane (stutter workaround). */
-    const val KEY_PULSE = "pulse"
+    /**
+     * The frame pulse ([NovaVideoView]): 0 automatic (on for TV devices), 1 off, 2 on, drawn by the render thread,
+     * 3 on, drawn from the app's own thread.
+     */
+    const val KEY_PULSE = "framePulse"
 
     /** Subtitle size scale in percent. */
     const val KEY_SUB_SCALE = "subScale"
@@ -65,7 +68,7 @@ object NovaSettings {
         KEY_DYNAMIC_DELAY to true,
         KEY_PLAIN_HTTP to true,
         KEY_CODEPAGE to 0,
-        KEY_PULSE to false,
+        KEY_PULSE to 0,
         KEY_SUB_SCALE to 100,
         KEY_DOVI_MODE to 0,
     )
