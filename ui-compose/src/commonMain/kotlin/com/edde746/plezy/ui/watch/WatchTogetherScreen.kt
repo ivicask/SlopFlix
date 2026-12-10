@@ -1,5 +1,6 @@
 package com.edde746.plezy.ui.watch
 
+import com.edde746.plezy.ui.components.groupRowFill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -328,7 +329,7 @@ private fun JoinField(join: JoinRoomUi, busy: Boolean, actions: WatchScreenActio
                 shape = CircleShape,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = PlezyColors.Primary,
-                    unfocusedBorderColor = PlezyColors.TextFaint,
+                    unfocusedBorderColor = PlezyColors.FieldBorder,
                     cursorColor = PlezyColors.Primary,
                 ),
                 // On a touch screen the keyboard comes with a tap: focus that lands on the field (leaving a room puts it
@@ -382,7 +383,7 @@ private fun RecentRoomRow(room: RecentRoomUi, labels: RecentRoomActionsUi, index
     val probe = "watch.recent.${room.code}"
     Box {
         Row(
-            Modifier.fillMaxWidth().background(PlezyColors.SurfaceHigh, shape).padding(end = 8.dp),
+            Modifier.fillMaxWidth().groupRowFill(shape).padding(end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

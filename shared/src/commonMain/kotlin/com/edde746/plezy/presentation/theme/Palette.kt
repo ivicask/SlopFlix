@@ -41,7 +41,8 @@ data class Palette(
         // them in every built-in theme: the monochrome three at 70 % of the text.
         val LIGHT = Palette(0xFFF7F7F8, 0xFFFFFFFF, 0x19000000, 0xFF111111, 0xB3111111, 0xFF111111)
         val DARK = Palette(0xFF0E0F12, 0xFF15171C, 0x1FFFFFFF, 0xFFEDEDED, 0xB3EDEDED, 0xFFEDEDED)
-        val OLED = Palette(0xFF000000, 0xFF0F0F0F, 0x1FFFFFFF, 0xFFEDEDED, 0xB3EDEDED, 0xFFEDEDED)
+        // True black in both: its sheets, panels and cards are black as the page is.
+        val OLED = Palette(0xFF000000, 0xFF000000, 0x1FFFFFFF, 0xFFEDEDED, 0xB3EDEDED, 0xFFEDEDED)
 
         /** Warm charcoal with the brand orange. */
         val EMBER = Palette(0xFF14110F, 0xFF1D1916, 0x1FF2EBE6, 0xFFF2EBE6, 0xA3F2EBE6, 0xFFFF7E57)

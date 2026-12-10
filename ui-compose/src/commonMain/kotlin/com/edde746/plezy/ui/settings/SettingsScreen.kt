@@ -1,5 +1,6 @@
 package com.edde746.plezy.ui.settings
 
+import com.edde746.plezy.ui.components.groupRowFill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -824,7 +825,7 @@ private fun SliderItem(row: SettingSliderRow, onChange: (Double) -> Unit, shape:
 /** A row that isn't one control: the grouped row's fill in [shape], [content] inside its padding. */
 @Composable
 private fun RowSurface(shape: Shape, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().background(PlezyColors.SurfaceHigh, shape).padding(horizontal = 16.dp, vertical = 12.dp), content = content)
+    Column(modifier.fillMaxWidth().groupRowFill(shape).padding(horizontal = 16.dp, vertical = 12.dp), content = content)
 }
 
 /** A row's icon, title and subtitle, as [GroupRow] lays them out. */

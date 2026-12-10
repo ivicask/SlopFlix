@@ -10,6 +10,15 @@ object WebRemoteInfo {
     val url = MutableStateFlow<String?>(null)
 
     /**
+     * The Nova engine's Dolby Vision mode (0 automatic, 1 off, 2 forced), for the player's options: null where the
+     * platform has no such engine. [setDoviMode] stores a new one; a playing film reopens where it is in that mode.
+     */
+    val doviMode = MutableStateFlow<Int?>(null)
+
+    @kotlin.concurrent.Volatile
+    var setDoviMode: ((mode: Int) -> Unit)? = null
+
+    /**
      * A TV whose display has a film's rates (a 24 Hz mode) and whose Match content frame rate was never set: the app
      * offers to turn it on, once. The platform sets it; [answerFrameRateOffer] stores the answer either way.
      */

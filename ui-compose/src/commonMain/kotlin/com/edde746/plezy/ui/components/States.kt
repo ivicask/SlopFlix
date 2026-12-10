@@ -113,8 +113,9 @@ fun TimedToast(text: String, probe: String, onShown: () -> Unit, modifier: Modif
     Surface(
         modifier.layoutProbe(probe).then(dismiss),
         shape = MaterialTheme.shapes.extraLarge,
-        color = if (isError) PlezyColors.Error else PlezyColors.SurfaceHighest,
+        color = if (isError) PlezyColors.Error else PlezyColors.Popup,
         contentColor = if (isError) MaterialTheme.colorScheme.onError else PlezyColors.Text,
+        border = if (isError) null else androidx.compose.foundation.BorderStroke(1.dp, PlezyColors.Hairline),
     ) {
         Text(
             text,

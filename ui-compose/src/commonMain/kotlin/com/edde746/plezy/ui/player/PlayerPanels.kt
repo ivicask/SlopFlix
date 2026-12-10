@@ -195,7 +195,7 @@ private fun InfoCard(card: InfoCardLayout, labels: List<Dp>, text: InfoText, met
             Modifier.layoutProbe("player.playbackInfo")
                 .clearAndSetSemantics { }
                 .requiredWidth(card.width.dp)
-                .background(PlezyColors.Surface, PanelShape)
+                .background(PlezyColors.Panel, PanelShape)
                 .padding(metrics.padding),
             verticalArrangement = Arrangement.spacedBy(metrics.sectionGap),
         ) {
@@ -348,7 +348,7 @@ internal fun StillWatchingCard(stillWatching: StillWatchingState, focus: PlayerF
     Surface(
         modifier.width(if (tv) CornerTvWidth else CornerWidth),
         shape = PanelShape,
-        color = PlezyColors.Surface,
+        color = PlezyColors.Panel,
         contentColor = PlezyColors.OnVideo,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -653,8 +653,11 @@ private fun UnlockPillContent(label: String, color: Color, modifier: Modifier) {
     }
 }
 
+/** The player's loading spinner: the middle's at [PlayerLoadingSize], or in play/pause at its glyph's size. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun PlayerLoadingIndicator() {
-    LoadingIndicator(Modifier.size(72.dp), color = PlezyColors.OnVideo)
+internal fun PlayerLoadingIndicator(size: Dp = PlayerLoadingSize, modifier: Modifier = Modifier) {
+    LoadingIndicator(modifier.size(size), color = PlezyColors.OnVideo)
 }
+
+internal val PlayerLoadingSize = 72.dp

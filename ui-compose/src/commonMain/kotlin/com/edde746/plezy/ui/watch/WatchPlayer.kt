@@ -131,7 +131,7 @@ internal fun PlayBlockedCard(blocked: WatchPlayBlockedUi, focus: FocusRequester,
     Surface(
         modifier.widthIn(max = 360.dp).layoutProbe("player.watch.blocked", reportsFocus = false),
         shape = PanelShape,
-        color = PlezyColors.Surface,
+        color = PlezyColors.Panel,
         contentColor = PlezyColors.OnVideo,
     ) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {

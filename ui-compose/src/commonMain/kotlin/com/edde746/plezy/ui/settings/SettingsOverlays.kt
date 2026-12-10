@@ -1,5 +1,6 @@
 package com.edde746.plezy.ui.settings
 
+import com.edde746.plezy.ui.components.groupRowFill
 import androidx.compose.foundation.background
 import com.edde746.plezy.ui.components.InlineError
 import com.edde746.plezy.ui.components.ModalOverlay
@@ -410,7 +411,7 @@ internal fun ColorSliders(hsv: Hsv, onChange: (Hsv) -> Unit, opacity: Boolean) {
     }
     RowGroup {
         rows.forEachIndexed { index, line ->
-            Column(Modifier.fillMaxWidth().background(PlezyColors.SurfaceHigh, groupShape(index, rows.size)).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp)) {
+            Column(Modifier.fillMaxWidth().groupRowFill(groupShape(index, rows.size)).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(line.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Text(line.value, style = MaterialTheme.typography.bodyMedium, color = PlezyColors.MutedContent)

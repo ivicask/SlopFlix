@@ -1,6 +1,9 @@
 package com.edde746.plezy.nova
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
@@ -9,7 +12,10 @@ import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
+import android.util.Log
 import android.view.View
+import android.view.ViewAnimationUtils
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import com.edde746.plezy.playback.VideoFit
 import com.edde746.plezy.playback.VideoLayout
@@ -17,8 +23,14 @@ import kotlin.math.roundToInt
 
 /**
  * The video host for [NovaPlayerEngine]: the video SurfaceView (the hardware video plane, so HDR passes through), sized
- * to the picture, and above it a full-size transparent TextureView Nova's native subtitle engine draws on. A 2×2 px
- * view redrawn every frame works around the SEI box's video-plane slowdown ([NovaSettings.KEY_PULSE]).
+ * to the picture, and above it a full-size transparent TextureView Nova's native subtitle engine draws on.
+ *
+ * The frame pulse ([NovaSettings.KEY_PULSE]) redraws a 2×2 px view with every frame. It is there for TV boxes whose
+ * vsync signal drifts away from the screen's real refresh (the Amlogic one measured: 1 part in a million, 3.6 ms an
+ * hour, in the 23.976 and 59.94 Hz modes). About 27 minutes after the mode is entered the system finds every frame
+ * "still pending" when it wakes for the next, and under a screen where only the video changes it then skips every
+ * other refresh: the film runs at half its rate until the mode is left. It never skips after a frame it drew itself,
+ * which a changed app layer makes it do; so the pulse keeps every frame on screen.
  */
 class NovaVideoView(context: Context) : FrameLayout(context) {
     private val videoView = SurfaceView(context)
@@ -93,16 +105,80 @@ class NovaVideoView(context: Context) : FrameLayout(context) {
 
     var onPictureChanged: ((width: Int, height: Int) -> Unit)? = null
 
+    /** The pulse as it runs: [PULSE_OFF], [PULSE_RENDER] or [PULSE_APP]. */
+    private var pulseMode = PULSE_OFF
+    private var pulseAnimator: Animator? = null
     private var pulseOn = false
-    private val pulse = object : Choreographer.FrameCallback {
+
+    /** [PULSE_APP]: the view's colour changed on each of the app's frames. A late app thread misses frames. */
+    private val pulseTick = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
-            if (!isAttachedToWindow) return
-            if (PULSE_ENABLED && NovaSettings.bool(NovaSettings.KEY_PULSE)) {
-                pulseOn = !pulseOn
-                pulseView.setBackgroundColor(if (pulseOn) 0x02000000 else 0x01000000)
-            }
+            if (pulseMode != PULSE_APP || !isAttachedToWindow) return
+            pulseOn = !pulseOn
+            pulseView.setBackgroundColor(if (pulseOn) 0x02000000 else 0x01000000)
             Choreographer.getInstance().postFrameCallback(this)
         }
+    }
+
+    /**
+     * [PULSE_RENDER]: an animation the render thread runs by itself, so the app's own thread is neither woken for it
+     * nor able to hold it up. A circular reveal wider than the view: nothing of it is cut away, but its radius changes
+     * with every frame, which is a redraw. Started again at the end of each lap.
+     */
+    private fun startRenderPulse() {
+        if (pulseMode != PULSE_RENDER || pulseAnimator != null || !isAttachedToWindow) return
+        try {
+            val lap = ViewAnimationUtils.createCircularReveal(pulseView, 0, 0, PULSE_RADIUS, PULSE_RADIUS + 1f)
+            lap.duration = PULSE_LAP_MS
+            lap.interpolator = LinearInterpolator()
+            lap.addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (pulseAnimator !== animation) return
+                    pulseAnimator = null
+                    if (!cancelled) post { startRenderPulse() }
+                }
+            })
+            pulseAnimator = lap
+            lap.start()
+        } catch (t: Throwable) {
+            // Not drawn yet (the view has no render node to animate): tried again shortly.
+            pulseAnimator = null
+            pulseRetries++
+            if (pulseRetries <= PULSE_MAX_RETRIES) {
+                postDelayed({ startRenderPulse() }, PULSE_RETRY_MS)
+            } else {
+                Log.w(TAG, "Frame pulse: the render thread's animation would not start ($t); drawn from the app's thread")
+                setPulse(PULSE_APP)
+            }
+        }
+    }
+
+    private var pulseRetries = 0
+
+    private fun setPulse(mode: Int) {
+        if (mode == pulseMode && (mode != PULSE_RENDER || pulseAnimator != null)) return
+        pulseAnimator?.let { pulseAnimator = null; it.cancel() }
+        Choreographer.getInstance().removeFrameCallback(pulseTick)
+        pulseMode = mode
+        pulseView.visibility = if (mode == PULSE_OFF) GONE else VISIBLE
+        pulseView.setBackgroundColor(0x01000000)
+        when (mode) {
+            PULSE_RENDER -> { pulseRetries = 0; post { startRenderPulse() } }
+            PULSE_APP -> Choreographer.getInstance().postFrameCallback(pulseTick)
+        }
+        val name = when (mode) { PULSE_RENDER -> "render thread"; PULSE_APP -> "app thread"; else -> "off" }
+        if (activePulse != name) Log.i(TAG, "Frame pulse: $name (option ${NovaSettings.int(NovaSettings.KEY_PULSE)})")
+        activePulse = name
+    }
+
+    /** The pulse the option asks for on this device. */
+    private fun wantedPulse(): Int = when (NovaSettings.int(NovaSettings.KEY_PULSE)) {
+        1 -> PULSE_OFF
+        2 -> PULSE_RENDER
+        3 -> PULSE_APP
+        else -> if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) PULSE_RENDER else PULSE_OFF
     }
 
     init {
@@ -132,8 +208,18 @@ class NovaVideoView(context: Context) : FrameLayout(context) {
         applySettings()
     }
 
+    /**
+     * Takes the video surface down and makes it again, so the frame left on it by a closed decoder is let go
+     * ([NovaPlayerEngine.open]). The engine hears of both through the surface's callbacks.
+     */
+    internal fun recycleSurface() {
+        if (videoView.visibility != VISIBLE) return
+        videoView.visibility = GONE
+        postDelayed({ videoView.visibility = VISIBLE }, SURFACE_GONE_MS)
+    }
+
     internal fun applySettings() {
-        pulseView.visibility = if (NovaSettings.bool(NovaSettings.KEY_PULSE)) VISIBLE else GONE
+        if (isAttachedToWindow) setPulse(wantedPulse())
     }
 
     /** From the engine thread. */
@@ -149,12 +235,11 @@ class NovaVideoView(context: Context) : FrameLayout(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        Choreographer.getInstance().removeFrameCallback(pulse)
-        Choreographer.getInstance().postFrameCallback(pulse)
+        setPulse(wantedPulse())
     }
 
     override fun onDetachedFromWindow() {
-        Choreographer.getInstance().removeFrameCallback(pulse)
+        setPulse(PULSE_OFF)
         super.onDetachedFromWindow()
     }
 
@@ -199,8 +284,26 @@ class NovaVideoView(context: Context) : FrameLayout(context) {
     }
 
     companion object {
-        /** The frame pulse is off for now: the standalone Nova app played an hour on this box's video plane without it. */
-        const val PULSE_ENABLED = false
+        private const val TAG = "NovaVideoView"
+
+        /** How long the video surface stays away in [recycleSurface]. */
+        private const val SURFACE_GONE_MS = 300L
+
+        private const val PULSE_OFF = 0
+        private const val PULSE_RENDER = 2
+        private const val PULSE_APP = 3
+
+        /** The reveal's radius in pixels: the 2×2 px view lies well inside it. */
+        private const val PULSE_RADIUS = 8f
+
+        /** One lap of the render thread's animation; the app's thread starts the next. */
+        private const val PULSE_LAP_MS = 4 * 3_600_000L
+        private const val PULSE_RETRY_MS = 250L
+        private const val PULSE_MAX_RETRIES = 20
+
+        /** The pulse of the view on screen, in words, for the web remote's state: "off", "render thread", "app thread". */
+        @Volatile @JvmStatic var activePulse: String = "off"
+            private set
 
         /** mpv's default `sub-margin-y` (22 of 720): where fixed subtitles sit at 100 %, as a share of the screen's height. */
         private const val FIXED_BOTTOM_MARGIN = 22f / 720f

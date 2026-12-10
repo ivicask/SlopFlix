@@ -1,5 +1,6 @@
 package com.edde746.plezy.ui.watch
 
+import com.edde746.plezy.ui.components.groupRowFill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -538,7 +539,7 @@ private fun ParticipantRow(participant: ParticipantUi, index: Int, count: Int, a
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .background(PlezyColors.SurfaceHigh, groupShape(index, count))
+            .groupRowFill(groupShape(index, count))
             .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
             .layoutProbe(probe, reportsFocus = false),
         verticalAlignment = Alignment.CenterVertically,

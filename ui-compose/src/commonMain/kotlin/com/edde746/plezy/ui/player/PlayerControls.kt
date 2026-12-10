@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
@@ -66,6 +67,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
@@ -108,9 +110,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -340,20 +345,23 @@ internal fun PlayerTopBar(
     }
     // A part that goes (the room pill, as the room ends) lays nothing out: it's left out from the next frame.
     SideEffect { report() }
+    // On a phone with a logo what plays sits on the logo's line, after the logo, over the room above the bar's buttons.
+    val chipsBeside = !metrics.tv && !state.logoUrl.isNullOrEmpty() && state.infoChips.isNotEmpty() && state.showsPlaybackControls
+    var logoAspect by remember(state.logoUrl) { mutableStateOf<Float?>(null) }
     Row(
         modifier
             .fillMaxWidth()
             .onSizeChanged { barWidth = it.width }
             .then(parts.bar(::report))
             .padding(start = metrics.edge - metrics.inset, end = metrics.edge - if (menus) metrics.inset else 0.dp, top = metrics.vertical, bottom = metrics.vertical * 2),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (chipsBeside) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         PlayerButton(
             PlezyIcons.ArrowBack,
             T.nav.player.close,
             onClick = { onCommand(PlayerCommand.Close) },
-            modifier = parts.part(CLOSE, ::report),
+            modifier = parts.part(CLOSE, ::report).then(if (chipsBeside) Modifier.padding(top = BUTTONS_BELOW_CHIPS) else Modifier),
             probe = "player.back",
         )
         Box(Modifier.weight(1f).onSizeChanged { titleWidth = it.width }) {
@@ -364,6 +372,26 @@ internal fun PlayerTopBar(
                 val logo = state.logoUrl?.takeIf { it.isNotEmpty() }
                 if (logo == null) {
                     name()
+                } else if (chipsBeside) {
+                    // The logo as anywhere else, and what plays on its line from where the logo ends ([logoAspect]),
+                    // free to reach over the room above the bar's buttons (they sit lower, see below).
+                    Box {
+                        RemoteImage(
+                            Artwork.fixed(logo),
+                            contentDescription = state.title,
+                            modifier = Modifier.padding(bottom = 4.dp).height(LOGO_HEIGHT).widthIn(max = LOGO_WIDTH).fillMaxWidth()
+                                .layoutProbe("player.logo", reportsFocus = false),
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.BottomStart,
+                            onAspect = { logoAspect = it },
+                            error = { name() },
+                        )
+                        val logoEnd = logoAspect?.let { minOf(LOGO_WIDTH, LOGO_HEIGHT * it) } ?: LOGO_WIDTH
+                        Box(
+                            Modifier.align(Alignment.TopStart).padding(start = logoEnd + 12.dp, top = 2.dp)
+                                .wrapContentWidth(Alignment.Start, unbounded = true),
+                        ) { InfoChips(state.infoChips, tv = false, beside = true, oneLine = true) }
+                    }
                 } else {
                     RemoteImage(
                         Artwork.fixed(logo),
@@ -386,10 +414,14 @@ internal fun PlayerTopBar(
                 }
                 castingFrom?.let { CastingFromLine(it, "player.castingFrom", Modifier.padding(top = 2.dp), color = PlezyColors.OnVideo) }
                 // A phone's bar ends in its menus, so the chips go under the title; a TV's is free there (below).
-                if (!metrics.tv && state.infoChips.isNotEmpty() && state.showsPlaybackControls) InfoChips(state.infoChips, tv = false)
+                if (!metrics.tv && state.infoChips.isNotEmpty() && state.showsPlaybackControls) {
+                    if (!chipsBeside) InfoChips(state.infoChips, tv = false)
+                }
             }
         }
-        Row(parts.part(TRAILING, ::report), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Beside the logo's chips the bar lays out from its top and the buttons start below the chips' line, so the
+        // two never meet whatever the logo's size; Back with them.
+        Row(parts.part(TRAILING, ::report).then(if (chipsBeside) Modifier.padding(top = BUTTONS_BELOW_CHIPS) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // On a TV (its buttons are all in the bottom bar) what plays sits in the bar's end corner, in one row.
             if (metrics.tv && state.infoChips.isNotEmpty() && state.showsPlaybackControls) InfoChips(state.infoChips, tv = true, corner = true)
             if (liveBadge) LiveBadge()
@@ -415,14 +447,15 @@ internal fun PlayerTopBar(
     }
 }
 
-/** What plays, as small translucent labels under the title ([PlayerUiState.infoChips]); those that don't fit on the line go to the next. */
+/** What plays, as small translucent labels under the title (or on the logo's line, [beside], in [oneLine]) ([PlayerUiState.infoChips]); those that don't fit on the line go to the next. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InfoChips(chips: List<String>, tv: Boolean, corner: Boolean = false) {
+private fun InfoChips(chips: List<String>, tv: Boolean, corner: Boolean = false, beside: Boolean = false, oneLine: Boolean = false, modifier: Modifier = Modifier) {
     val style = if (tv) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall
     FlowRow(
-        Modifier.padding(top = if (corner) 0.dp else if (tv) 10.dp else 6.dp).layoutProbe("player.infoChips", reportsFocus = false),
-        horizontalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 6.dp, if (corner) Alignment.End else Alignment.Start),
+        modifier.padding(top = if (corner || beside) 0.dp else if (tv) 10.dp else 6.dp).then(if (beside || modifier == Modifier) Modifier.layoutProbe("player.infoChips", reportsFocus = false) else Modifier),
+        maxLines = if (oneLine) 1 else Int.MAX_VALUE,
+        horizontalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 4.dp, if (corner) Alignment.End else Alignment.Start),
         verticalArrangement = Arrangement.spacedBy(if (tv) 6.dp else 4.dp),
     ) {
         for (chip in chips) {
@@ -431,7 +464,7 @@ private fun InfoChips(chips: List<String>, tv: Boolean, corner: Boolean = false)
                 Modifier
                     .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
                     .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = if (tv) 10.dp else 7.dp, vertical = if (tv) 5.dp else 3.dp),
+                    .padding(horizontal = if (tv) 10.dp else 5.dp, vertical = if (tv) 5.dp else 3.dp),
                 style = style,
                 color = PlezyColors.OnVideo,
                 maxLines = 1,
@@ -759,6 +792,7 @@ internal fun CentreTransport(
     state: PlayerUiState,
     focus: PlayerFocus,
     onCommand: (PlayerCommand) -> Unit,
+    loading: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val video = state.mode == PlaybackMode.VIDEO
@@ -804,6 +838,7 @@ internal fun CentreTransport(
                 size = CentrePlayButton,
                 iconSize = CentrePlayIcon,
                 background = CentreCircle,
+                busy = loading,
             )
             if (video && state.showsSeekButtons) {
                 PlayerButton(
@@ -1468,7 +1503,8 @@ private val ScrubThumbFocused = 20.dp
 
 /**
  * The scrub's bubble, centred over the preview and kept inside the bar, above it: the preview's frame where there is one
- * ([ScrubState.frame], [ScrubFrameWidth] wide, as tall as its shape makes it), then its time and offset, and the
+ * ([ScrubState.frame], [ScrubFrameWidth] wide, as tall as its shape makes it), then its time and offset (within a second
+ * of the scrub's start, [ScrubState.offsetShown], the offset keeps its place unseen, so the bubble keeps its width), and the
  * chapter's name where it has one. It takes its own height, not the bar's, so the frame keeps its shape. Harness names
  * `player.scrubTooltip`, its frame `player.scrubFrame`.
  */
@@ -1496,7 +1532,14 @@ private fun ScrubBubble(scrub: ScrubState, anchorX: Dp, maxWidth: Dp) {
                 ScrubFrameImage(frame)
                 Spacer(Modifier.height(4.dp))
             }
-            Text(if (scrub.offset.isEmpty()) scrub.position else "${scrub.position}  ${scrub.offset}", style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+            val time = buildAnnotatedString {
+                append(scrub.position)
+                if (scrub.offset.isNotEmpty()) {
+                    append("  ")
+                    if (scrub.offsetShown) append(scrub.offset) else withStyle(SpanStyle(color = Color.Transparent)) { append(scrub.offset) }
+                }
+            }
+            Text(time, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), maxLines = 1)
             scrub.chapter?.let { Text(it, style = MaterialTheme.typography.labelMedium.contentDirection(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
@@ -1557,6 +1600,7 @@ internal fun PlayerButton(
     size: Dp = Dp.Unspecified,
     iconSize: Dp = Dp.Unspecified,
     background: Color = Color.Transparent,
+    busy: Boolean = false,
 ) {
     if (tooltip != null && LocalWindowLayout.current.formFactor != FormFactor.TV) {
         TooltipBox(
@@ -1566,7 +1610,7 @@ internal fun PlayerButton(
             focusable = false,
             enableUserInput = tooltip.isNotEmpty(),
         ) {
-            PlayerButton(icon, label, onClick, modifier, probe, large, selected, filled, enabled, available, adjusted, checked, value, focusRequester, size = size, iconSize = iconSize, background = background)
+            PlayerButton(icon, label, onClick, modifier, probe, large, selected, filled, enabled, available, adjusted, checked, value, focusRequester, size = size, iconSize = iconSize, background = background, busy = busy)
         }
         return
     }
@@ -1595,12 +1639,14 @@ internal fun PlayerButton(
         hitTarget = true,
     ) {
         val content = LocalContentColor.current
+        val glyph = if (iconSize.isSpecified) iconSize else if (large) metrics.playIcon else metrics.icon
         Icon(
             icon,
             contentDescription = label,
-            Modifier.size(if (iconSize.isSpecified) iconSize else if (large) metrics.playIcon else metrics.icon),
+            Modifier.size(glyph).alpha(if (busy) 0f else 1f),
             tint = if (available) content else content.copy(alpha = UnavailableAlpha),
         )
+        if (busy) PlayerLoadingIndicator(glyph, Modifier.then(if (probe != null) Modifier.layoutProbe("$probe.busy", reportsFocus = false) else Modifier))
         if (adjusted) {
             Box(
                 Modifier
@@ -1619,12 +1665,12 @@ private const val UnavailableAlpha = 0.38f
 
 /**
  * The loading spinner with the store's text ("Preparing stream…", "Buffering…") on black, darker over an HDR picture
- * ([hdr], [ControlsScrim]).
+ * ([hdr], [ControlsScrim]). Without [spinner] (play/pause shows it) its room stays empty, so the text keeps its place.
  */
 @Composable
-internal fun LoadingOverlay(text: String?, hdr: Boolean, modifier: Modifier = Modifier) {
+internal fun LoadingOverlay(text: String?, hdr: Boolean, spinner: Boolean, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        PlayerLoadingIndicator()
+        if (spinner) PlayerLoadingIndicator(modifier = Modifier.layoutProbe("player.loading", reportsFocus = false)) else Spacer(Modifier.size(PlayerLoadingSize))
         if (text != null) {
             Surface(shape = CircleShape, color = Color.Black.copy(alpha = ControlsScrim.alpha(0.6f, hdr)), contentColor = PlezyColors.OnVideo) {
                 Text(text, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
@@ -1632,3 +1678,9 @@ internal fun LoadingOverlay(text: String?, hdr: Boolean, modifier: Modifier = Mo
         }
     }
 }
+
+/** The logo beside the chips on a phone: larger than the bar's usual one, as nothing sits under it but the episode. */
+private val LOGO_HEIGHT = 52.dp
+private val LOGO_WIDTH = 240.dp
+/** Where the bar's buttons start under chips on the logo's line: the chips' height and a gap. */
+private val BUTTONS_BELOW_CHIPS = 30.dp

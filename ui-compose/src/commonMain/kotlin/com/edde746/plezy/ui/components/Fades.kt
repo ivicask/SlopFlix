@@ -40,7 +40,7 @@ private const val FADE_STEPS = 16
  */
 @Composable
 internal fun Modifier.scrollEdgeFades(above: () -> Boolean, below: () -> Boolean): Modifier {
-    val color = PlezyColors.Surface
+    val color = PlezyColors.Panel
     return drawWithCache {
         val fade = SCROLL_EDGE_FADE.toPx().coerceAtMost(size.height)
         if (fade <= 0f) return@drawWithCache onDrawWithContent { drawContent() }

@@ -178,7 +178,25 @@ internal class ShelfNavigation(
     private val focusManager: FocusManager,
     private val scope: CoroutineScope,
     private val onTv: Boolean,
+    private val rests: Boolean = false,
 ) {
+    /**
+     * On TV with [rests]: the list itself brings the shelf that takes focus to rest at its top (a row of chips, too
+     * low to stand alone, rests under the shelf before it), with one animated scroll for every move up or down. The
+     * list's own scrolling for focus must then be [com.edde746.plezy.ui.focus.StaysPut]. Without it a shelf already
+     * in view took focus with no movement at all, and one partly in view moved only the little it was short.
+     */
+    val restsShelves: Boolean get() = onTv && rests
+
+    private fun rest(index: Int) {
+        val layout = state.layoutInfo
+        val shown = layout.visibleItemsInfo.firstOrNull { it.index == index }
+        val low = shown != null && shown.size < (layout.viewportEndOffset - layout.viewportStartOffset) / 4
+        val anchor = if (low && index > 0) index - 1 else index
+        scrolling?.cancel()
+        scrolling = scope.launch { state.animateScrollToItem(anchor) }
+    }
+
     /** The list item that holds focus; -1 before any has. */
     private var focused = -1
 
@@ -189,7 +207,14 @@ internal class ShelfNavigation(
     private val items = HashMap<Int, Modifier>()
 
     /** On the list item at [index] of the lazy list. */
-    fun item(index: Int): Modifier = items.getOrPut(index) { Modifier.onFocusChanged { if (it.hasFocus) focused = index } }
+    fun item(index: Int): Modifier = items.getOrPut(index) {
+        Modifier.onFocusChanged {
+            if (!it.hasFocus) return@onFocusChanged
+            val arrived = focused != index
+            focused = index
+            if (arrived && restsShelves) rest(index)
+        }
+    }
 
     /** On the list. */
     val modifier: Modifier = Modifier.onKeyEvent(::onKey)
@@ -203,7 +228,7 @@ internal class ShelfNavigation(
         }
         // A press while the list still scrolls for the last one (a held key's repeats) is dropped: a new scroll would
         // cancel that one, its focus move with it.
-        if (scrolling?.isActive == true) return true
+        if (!restsShelves && scrolling?.isActive == true) return true
         val from = focused
         val target = if (direction == FocusDirection.Down) from + 1 else from - 1
         val layout = state.layoutInfo
@@ -224,7 +249,7 @@ internal class ShelfNavigation(
  * list comes to rest after a scroll, with its first item and that item's offset in pixels (`first=`, `offset=`).
  */
 @Composable
-internal fun rememberShelfNavigation(state: LazyListState): ShelfNavigation {
+internal fun rememberShelfNavigation(state: LazyListState, rests: Boolean = false): ShelfNavigation {
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val onTv = LocalWindowLayout.current.formFactor == FormFactor.TV
@@ -236,5 +261,5 @@ internal fun rememberShelfNavigation(state: LazyListState): ShelfNavigation {
             }
         }
     }
-    return remember(state, focusManager, scope, onTv) { ShelfNavigation(state, focusManager, scope, onTv) }
+    return remember(state, focusManager, scope, onTv, rests) { ShelfNavigation(state, focusManager, scope, onTv, rests) }
 }

@@ -85,6 +85,14 @@ internal class ProductApp(
             val setting = com.edde746.plezy.settings.AppSettings.novaOptions[key] as? com.edde746.plezy.settings.AppSetting<Any>
             if (setting != null) boot.graph.scope.launch { boot.graph.data.deviceSettings.set(setting, value) }
         }
+        // The Dolby Vision mode, which the player's options switch under a playing film.
+        boot.graph.scope.launch {
+            boot.graph.data.deviceSettings.observe(com.edde746.plezy.settings.AppSettings.novaDoviMode)
+                .collect { com.edde746.plezy.settings.WebRemoteInfo.doviMode.value = it }
+        }
+        com.edde746.plezy.settings.WebRemoteInfo.setDoviMode = { mode ->
+            boot.graph.scope.launch { boot.graph.data.deviceSettings.set(com.edde746.plezy.settings.AppSettings.novaDoviMode, mode.coerceIn(0, 3)) }
+        }
         // Diagnostic build: the subtitles' size and position, which the player's Size and position page and the web
         // remote change live.
         boot.graph.scope.launch {

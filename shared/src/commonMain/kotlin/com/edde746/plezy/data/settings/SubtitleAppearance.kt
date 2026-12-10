@@ -34,6 +34,13 @@ data class SubtitleAppearance(
     /** [AppSettings.subtitleFixedOnScreen]: one size and place on the screen for every video and subtitle kind. */
     val fixedOnScreen: Boolean = false,
 ) {
+    /**
+     * The look is the settings' defaults: size, colours, outline, background, weight, slant and font. Where the user
+     * never changed it, the system's caption style takes its place (`SubtitleStyle.of`).
+     */
+    val defaultLook: Boolean
+        get() = copy(assOverride = DEFAULT.assOverride, position = DEFAULT.position, useMargins = DEFAULT.useMargins) == DEFAULT
+
     companion object {
         val DEFAULT: SubtitleAppearance get() = DeviceSettings.DEFAULT.subtitles
     }

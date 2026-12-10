@@ -128,4 +128,3 @@ object SettingsMigrations {
         q.deviceSettingQueries.delete(key)
     }
 }
-

@@ -28,6 +28,9 @@ dbus-java = "5.2.2"
 # -- data --
 # Publishes tvOS artifacts (native-driver, coroutines-extensions).
 sqldelight = "2.4.1"
+# Android's SQLite open helper, which the Android database wraps to ready its file at the open: the version
+# sqldelight's android-driver depends on.
+androidx-sqlite = "2.6.2"
 
 # -- engines --
 # ui-compose: Navigation 3 (JetBrains' multiplatform build; stable line for CMP 1.12) and Coil 3 over the app's Ktor
@@ -104,6 +107,7 @@ dbus-java-transport-unixsocket = { module = "com.github.hypfvieh:dbus-java-trans
 # -- data --
 sqldelight-coroutines-extensions = { module = "app.cash.sqldelight:coroutines-extensions", version.ref = "sqldelight" }
 sqldelight-android-driver = { module = "app.cash.sqldelight:android-driver", version.ref = "sqldelight" }
+androidx-sqlite-framework = { module = "androidx.sqlite:sqlite-framework", version.ref = "androidx-sqlite" }
 sqldelight-native-driver = { module = "app.cash.sqldelight:native-driver", version.ref = "sqldelight" }
 sqldelight-sqlite-driver = { module = "app.cash.sqldelight:sqlite-driver", version.ref = "sqldelight" }
 sqldelight-sqlite-dialect = { module = "app.cash.sqldelight:sqlite-3-18-dialect", version.ref = "sqldelight" }

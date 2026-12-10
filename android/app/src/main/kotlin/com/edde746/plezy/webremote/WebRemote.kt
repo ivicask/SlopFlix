@@ -495,7 +495,7 @@ internal class WebRemote(private val application: PlezyApplication, private val 
             (d["duration"] as? Double)?.let { json.put("dur", it) }
             json.put("subDelay", d["subDelay"]).put("audioDelay", d["audioDelay"])
             json.put("autoSync", WebRemoteInfo.subtitleAutoSync.value).put("autoSyncStatus", WebRemoteInfo.subtitleAutoSyncStatus.value)
-            json.put("pulse", NovaSettings.bool(NovaSettings.KEY_PULSE)).put("hwdec", d["decoder"]).put("vo", "nova (video plane)")
+            json.put("pulse", com.edde746.plezy.nova.NovaVideoView.activePulse).put("hwdec", d["decoder"]).put("vo", "nova (video plane)")
             json.put("nova", JSONObject(d))
         }
         return json

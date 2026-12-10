@@ -203,7 +203,18 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         if (released) return
         if (id != state.loadId) { Log.w(TAG, "Open $id skipped: load ${state.loadId} came after it"); return }
         // The player before may be dead (its calls refused): closing it must not stop this open.
+        val sameFilm = player != null && this.request?.url == request.url
         try { closePlayer() } catch (t: Throwable) { Log.w(TAG, "Closing the player before failed: $t"); player = null; prepared = false }
+        // The same film opened again (a Dolby Vision mode change, an interrupted stream): the old decoder's last frame
+        // stays on the video surface until a new one is drawn, and the box keeps that decoder's Dolby Vision instance
+        // for as long. A Dolby Vision decoder started beside it showed black. So the surface is taken down and made
+        // again first, which lets the frame go; this open follows, and one asked for meanwhile takes its place.
+        if (sameFilm) {
+            Log.i(TAG, "The same film opens again: the video surface is made again first")
+            main.post { host?.recycleSurface() }
+            handler.postDelayed({ open(id, request) }, SURFACE_RECYCLE_MS)
+            return
+        }
         this.request = request
         prepared = false
         audioDirty = false
@@ -1013,6 +1024,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         val dovi = NovaSettings.int(NovaSettings.KEY_DOVI_MODE)
         // Automatic too: the mode is kept by the engine across films, so going back to it has to be said.
         CodecDiscovery.setDoViMode(dovi)
+        appliedDovi = dovi
         Log.i(TAG, "Display HDR types ${types.joinToString()}")
         // Every engine option as the film opens with it: what the menus and the web remote left set.
         Log.i(TAG, "Engine options: ${NovaSettings.toJson()}")
@@ -1081,11 +1093,26 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
     /** After an audio option changed on a playing film: how long the new output gets before the resync seek. */
     private val AUDIO_RESYNC_MS = 400L
 
+    /** Between closing a film and opening the same film again, while its surface is made again: see [open]. */
+    private val SURFACE_RECYCLE_MS = 900L
+
     /** The passthrough mode last given to the engine. */
     private var appliedPassthrough = Int.MIN_VALUE
 
+    /** The Dolby Vision mode the playing film opened with. */
+    private var appliedDovi = Int.MIN_VALUE
+
     /** Re-applies options the web remote changed; the audio route is rebuilt on the playing file. */
     private fun applyLive() {
+        // The Dolby Vision mode is read as a film opens (it picks the decoder): changed under a playing film, the film
+        // is reported as an interrupted stream, so the session reopens it where it was, in the new mode.
+        val dovi = NovaSettings.int(NovaSettings.KEY_DOVI_MODE)
+        if (dovi != appliedDovi && appliedDovi != Int.MIN_VALUE && player != null && prepared && !released) {
+            appliedDovi = dovi
+            Log.i(TAG, "Dolby Vision mode changed to $dovi at ${state.positionSeconds} s: reopening the film where it is")
+            publish { s -> s.copy(eof = true, transportFault = true, reopenAsked = true, buffering = false) }
+            return
+        }
         if (configureAudio(live = true)) {
             val p = player?.takeIf { prepared }
             if (p != null) {

@@ -1,5 +1,7 @@
 package com.edde746.plezy.ui.theme
 
+import com.edde746.plezy.ui.adaptive.LocalWindowLayout
+import com.edde746.plezy.model.FormFactor
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -62,6 +64,9 @@ class PlezyColorSet(val palette: Palette) {
     /** Dropdown menus, hovered or pressed raised fills: a step past [surfaceHigh]. */
     val surfaceHighest = text.copy(alpha = 0.177f).compositeOver(background)
     val textFaint = text.copy(alpha = 0.38f)
+
+    /** A text field's outline at rest: the text at half strength, at least 3:1 on the background and the surface. */
+    val fieldBorder = text.copy(alpha = 0.5f)
     val hoverTint = text.copy(alpha = 0.12f)
     val isDark: Boolean = palette.isDark
 
@@ -117,6 +122,35 @@ object PlezyColors {
     /** Sheets, panels, cards. */
     val Surface: Color @Composable @ReadOnlyComposable get() = LocalPlezyColors.current.surface
 
+    /**
+     * Whatever lies over other content (a sheet, a dialog, the side menu, a dropdown menu, a toast, the player's menus
+     * and cards): the theme's [Surface], letting a little of what is under it through, in every theme. On the
+     * true-black theme that is black, so a panel reads as part of the black screen and not as a grey slab on it.
+     */
+    val Panel: Color @Composable @ReadOnlyComposable get() = LocalPlezyColors.current.surface.copy(alpha = PanelAlpha)
+
+    /**
+     * A small popup over a screen (a dropdown menu, a toast): the [Panel]'s colour, letting much less through, as the
+     * text of the screen under it would otherwise show between its own lines.
+     */
+    val Popup: Color @Composable @ReadOnlyComposable get() = LocalPlezyColors.current.surface.copy(alpha = POPUP_ALPHA)
+
+    /** How much of a [Panel] is its colour; the rest shows what lies under it. A light theme's lets less through. */
+    val PanelAlpha: Float
+        @Composable @ReadOnlyComposable
+        get() {
+            // A TV's panels lie over artwork and video; a phone's or a window's over lists of text, which would show
+            // between the panel's own lines, so those let much less through.
+            val tv = LocalWindowLayout.current.formFactor == FormFactor.TV
+            val base = if (tv) PANEL_ALPHA else PANEL_ALPHA_TOUCH
+            return if (LocalPlezyColors.current.isDark) base else (base + PANEL_LIGHT_MORE).coerceAtMost(1f)
+        }
+
+    private const val PANEL_ALPHA = 0.81f
+    private const val PANEL_ALPHA_TOUCH = 0.93f
+    private const val PANEL_LIGHT_MORE = 0.05f
+    private const val POPUP_ALPHA = 0.94f
+
     /** Solid chips, secondary buttons, icon buttons, grouped rows, badges. */
     val SurfaceHigh: Color @Composable @ReadOnlyComposable get() = LocalPlezyColors.current.surfaceHigh
 
@@ -137,6 +171,9 @@ object PlezyColors {
 
     /** Disabled text and placeholder icons. */
     val TextFaint: Color @Composable @ReadOnlyComposable get() = LocalPlezyColors.current.textFaint
+
+    /** A text field's outline at rest (Material's `outline`). */
+    val FieldBorder: Color @Composable @ReadOnlyComposable get() = LocalPlezyColors.current.fieldBorder
 
     /**
      * Hovered or pressed, a control that rests transparent or translucent takes this tint over what lies under it,
@@ -163,7 +200,7 @@ object PlezyColors {
     /** Errors: failed states, destructive actions. */
     val Error: Color @Composable @ReadOnlyComposable get() = LocalPlezyColors.current.error
 
-    /** The player's live dot, beside LIVE in [OnVideo]: the one red of a live playback. */
+    /** The red of live: the player's live dot, beside LIVE in [OnVideo], and the Live TV guide's line at now. */
     val Live = Color(0xFFE5251B)
 
     /** The track under the player's timeline and volume, filled in [OnVideo]. */
@@ -191,7 +228,7 @@ object PlezyColors {
 }
 
 /** The player's colours: the OLED theme with pure white in every role of text, icons and primary fills. */
-private val OnVideoPalette = Palette(0xFF000000, 0xFF0F0F0F, 0x1FFFFFFF, 0xFFFFFFFF, 0x99FFFFFF, 0xFFFFFFFF)
+private val OnVideoPalette = Palette(0xFF000000, 0xFF000000, 0x1FFFFFFF, 0xFFFFFFFF, 0x99FFFFFF, 0xFFFFFFFF)
 
 /**
  * Material's roles mapped onto [colors] as the dark theme maps its own palette: the background under every surface
@@ -228,7 +265,7 @@ private fun colorScheme(colors: PlezyColorSet): ColorScheme {
         onError = if (colors.isDark) Color.Black else Color.White,
         errorContainer = colors.error.copy(alpha = 0.24f).compositeOver(colors.background),
         onErrorContainer = colors.text,
-        outline = colors.text.copy(alpha = 0.38f),
+        outline = colors.fieldBorder,
         outlineVariant = colors.outline,
         scrim = Color.Black,
         surfaceBright = colors.surfaceHighest,
