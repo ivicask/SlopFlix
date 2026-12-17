@@ -254,6 +254,8 @@ nav button.on svg{background:var(--card2)}
   </div>
   <h2>Nova options</h2>
   <div class="card pad" id="novaOpts"></div>
+  <div id="boxPicSec" hidden><h2>Box picture (AI)</h2>
+  <div class="card pad" id="boxPic"></div></div>
 </section>
 </main>
 <nav>
@@ -303,7 +305,15 @@ function toggleDebug(){guard(api('/api/debug',{on:!(status&&status.debugLogging)
 function mark(){const t=prompt('What did you see? (optional)','stutter');if(t===null)return;guard(api('/api/mark',{text:'USER MARK: '+t}).then(()=>toast('Marked in the log')))}
 function clearFiles(){if(confirm('Delete the recordings on the box (except the one being recorded)?'))guard(api('/api/clear',{}).then(pollStatus))}
 const mp=(s,k)=>s&&s.player?s.player[k]:undefined;
+// AI-SR: the box applies its level to any video lower than the screen, judged by height alone (a 3840x1616 scope
+// film counts as upscaled).
+function aisrTile(s){const o=s.output||{},m=s.player||{},lv=o.aisr;if(lv===undefined)return['AI-SR','not on this box',false];
+ const name=['Off','Low','Medium','High'][lv]||String(lv);if(!lv)return['AI-SR','Off',false];
+ const sh=o.screen?+o.screen.split('x')[1]:2160,vh=m.height;
+ if(!vh)return['AI-SR',name+' \u00b7 used on video under '+sh+' high',false];
+ const on=vh<sh;return['AI-SR',name+' \u00b7 '+(on?'ON for this video ('+vh+' < '+sh+' high)':'not used ('+vh+' high)'),on]}
 function renderStats(){const s=samples[samples.length-1];if(!s)return;
+  const an=$('aisrNow');if(an){const[,t,on]=aisrTile(s);an.textContent='Now: '+t;an.style.color=on?'var(--bad)':''}
   const fk=[...samples].reverse().find(x=>x.fdKinds);if(fk)$('fdk').textContent='Open files by kind: '+Object.keys(fk.fdKinds).map(k=>k+' '+fk.fdKinds[k]).join(', ');
 const m=s.player;
   const cores=s.cores||1,appCpu=s.appCpuPct!==undefined?s.appCpuPct:Math.round(s.cpuPct/cores*10)/10;
@@ -318,7 +328,12 @@ const m=s.player;
   if(s.temps){const t=Object.values(s.temps);items.push(['Max temp',Math.max.apply(null,t).toFixed(1)+' °C'])}
   if(s.cpuMhz)items.push(['CPU MHz',Math.min.apply(null,s.cpuMhz)+'–'+Math.max.apply(null,s.cpuMhz)]);
   if(m){items.push(['Dropped frames',m['frame-drop-count'],s['d:frame-drop-count']>0],['Audio underruns',m['audio-underruns']!==undefined?m['audio-underruns']:'-',s['d:audio-underruns']>0],
-    ['A/V sync',m.avsync!==undefined?(m.avsync*1000).toFixed(0)+' ms':'-',Math.abs(m.avsync||0)>0.1],['FPS shown / file',(m['estimated-vf-fps']||0).toFixed(2)+' / '+(m['container-fps']||0).toFixed(2),m.pause!=='yes'&&m['container-fps']&&m['estimated-vf-fps']<m['container-fps']*0.9],['Network buffer',(m['nova-buffer-percent']!==undefined?m['nova-buffer-percent']:'-')+' % full',m['paused-for-cache']==='yes'],['Decoder',m['hwdec-current']||'software'],['Output',(m['current-vo']||'-')+' / '+(m['current-ao']||'-')],['Video',(m['video-codec']||'').split(' ')[0]+' '+(m.width||'')+'x'+(m.height||'')])}
+    ['A/V sync',m.avsync!==undefined?(m.avsync*1000).toFixed(0)+' ms':'-',Math.abs(m.avsync||0)>0.1],['FPS shown / file',(m['estimated-vf-fps']||0).toFixed(2)+' / '+(m['container-fps']||0).toFixed(2),m.pause!=='yes'&&m['container-fps']&&m['estimated-vf-fps']<m['container-fps']*0.9],frameMatch(s),['Network buffer',(m['nova-buffer-percent']!==undefined?m['nova-buffer-percent']:'-')+' % full',m['paused-for-cache']==='yes'],['Decoder',m['hwdec-current']||'software'],['Output',(m['current-vo']||'-')+' / '+(m['current-ao']||'-')],['Video',(m['video-codec']||'').split(' ')[0]+' '+(m.width||'')+'x'+(m.height||'')])}
+  function frameMatch(s){const o=s.output||{},f=m['container-fps']||o.fps,hz=o.screenHz;
+    // A screen at the film's rate or a whole multiple of it shows every picture equally long.
+    const fits=f&&hz&&Math.abs(hz/f-Math.round(hz/f))<0.01;
+    const sw=o.matching===false?'OFF':o.matching?'ON':'?';
+    return ['Frame rate switching: '+sw,(hz?hz.toFixed(3)+' Hz':'-')+(f?' for '+f.toFixed(3)+' fps':'')+(o.result?' · '+o.result:'')+(f&&hz?(fits?' ✓':' ✗ judder'):''),!!(f&&hz&&!fits)]}
   $('stats').innerHTML=items.map(i=>'<div class="stat'+(i[2]?' warn':'')+'"><small>'+esc(i[0])+'</small><b>'+esc(i[1]==null?'-':i[1])+'</b></div>').join('')}
 const CHARTS=[['Subtitle layer: compositor errors per 5 s (climbing = trouble)',s=>s.subErr,'#ff7043'],['Dropped frames per 5 s',s=>s.player?(s['d:frame-drop-count']||0):null,'#ef5350'],['Audio underruns per 5 s',s=>s.player&&s.player['audio-underruns']!==undefined?(s['d:audio-underruns']||0):null,'#ff8a65'],['FPS shown',s=>mp(s,'estimated-vf-fps'),'#9ccc65'],
   ['Box RAM in use (MB)',s=>s.sysUsedMb,'#4db6ac'],['Box swap in use (MB)',s=>s.swapUsedMb,'#ab47bc'],['Box CPU in use (%)',s=>s.boxCpuPct,'#ffca28'],['SlopFlix CPU (% of the whole box, all cores = 100)',s=>s.appCpuPct!==undefined?s.appCpuPct:(s.cores?s.cpuPct/s.cores:null),'#ffa726'],['SlopFlix RAM (MB)',s=>s.rssMb,'#42a5f5'],['SlopFlix native memory (MB)',s=>s.nativeMb,'#7e57c2'],['Memory pressure (% of time stalled)',s=>s.memPressure,'#e53935'],
@@ -414,7 +429,7 @@ async function pollPlayer(){if(tab!=='player')return;try{player=await api('/api/
   $('np').innerHTML='<b style="font-size:17px">'+esc(player.title)+'</b>'+(player.subtitle?'<br><span style="color:var(--dim)">'+esc(player.subtitle)+'</span>':'')+'<br><small style="color:var(--dim)">'+esc(player.status)+' · '+esc(player.speed)+'</small>';
   $('pp').textContent=player.paused?'Play':'Pause';$('pinfo').textContent='Playback info on TV: '+(player.info?'ON':'off');$('pinfo').classList.toggle('acc',!!player.info);$('pos').textContent=fmtT(player.pos);$('dur').textContent=fmtT(player.dur);
   if(!seeking&&player.dur)$('seek').value=Math.round(player.pos/player.dur*1000);
-  if(player.autoSync!==undefined){$('autoSync').textContent='Auto-sync (experimental): '+(player.autoSync?'on':'off');$('autoSync').classList.toggle('acc',player.autoSync);$('autoSyncNote').textContent=player.autoSync?player.autoSyncStatus:''}if(player.subDelay!==undefined)$('subDly').textContent=(player.subDelay>0?'+':'')+player.subDelay.toFixed(1)+'s';if(player.audioDelay!==undefined)$('audDly').textContent=(player.audioDelay>0?'+':'')+Math.round(player.audioDelay*1000)+'ms';$('aud').innerHTML=trackRows(player.audio,'audio');$('sub').innerHTML=trackRows(player.subs,'subtitle');renderSubSearch()}
+  if(player.autoSync!==undefined){const no=player.autoSyncUnsupported||null,act=player.autoSync&&!no;$('autoSync').textContent='Auto-sync (experimental): '+(act?'on':'off');$('autoSync').classList.toggle('acc',act);$('autoSync').disabled=!!no;$('autoSync').style.opacity=no?'0.4':'';$('autoSyncNote').textContent=no||(player.autoSync?player.autoSyncStatus:'')}if(player.subDelay!==undefined)$('subDly').textContent=(player.subDelay>0?'+':'')+player.subDelay.toFixed(1)+'s';if(player.audioDelay!==undefined)$('audDly').textContent=(player.audioDelay>0?'+':'')+Math.round(player.audioDelay*1000)+'ms';$('aud').innerHTML=trackRows(player.audio,'audio');$('sub').innerHTML=trackRows(player.subs,'subtitle');renderSubSearch()}
 let ssDone=false;
 function renderSubSearch(){const s=player.subSearch,host=$('ssearch');
   if(!s){host.innerHTML='<div class="row"><div class="t"><small>This server has no subtitle search for this video.</small></div></div>';return}
@@ -550,7 +565,20 @@ function novaRender(st){
  const s=st;$('novaState').textContent=s?('Now playing on Nova\nDecoder: '+s.decoder+'\nVideo: '+(s.video||'?')+'\nAudio: '+(s.audio||'?')+'\nPassthrough: '+(s.passthrough?'✅ yes (bitstream)':'no (PCM)')+'\nBuffer: '+s.bufferPercent+'%'):'Nova is not playing.'}
 function novaPick(k,v){const o={};o[k]=JSON.parse(v);novaSet(o)}
 async function novaSet(o){try{const r=await api('/api/nova',o);novaCfg=r.settings;novaRender(null);toast('Saved');loadNova()}catch(e){toast(e.message,true)}}
-async function loadNova(){try{const r=await api('/api/nova');novaCfg=r.settings;novaRender(r.state)}catch(e){toast(e.message,true)}}
+async function loadNova(){try{const r=await api('/api/nova');novaCfg=r.settings;novaRender(r.state)}catch(e){toast(e.message,true)}loadBoxPic()}
+// The box chip's own picture processing (Amlogic): kept by the box after a restart, for every app.
+const PIC_LEVELS=[[0,'Off'],[1,'Low'],[2,'Medium'],[3,'High']];
+const PIC_OPTS=[['aisr','hasAisr','AI-SR (AI upscaling to the output resolution)'],['aipq','hasAipq','AI-PQ (picture tuning by scene)'],['aicolor','hasAicolor','AI Color']];
+function boxPicRender(p){
+ // Shown only on boxes with Amlogic's AI picture controls (at least one of them).
+ const any=p.supported&&PIC_OPTS.some(([k,has])=>p[has]);$('boxPicSec').hidden=!any;if(!any)return;
+ let h=PIC_OPTS.filter(([k,has])=>p[has]).map(([k,has,label])=>'<div style="margin-bottom:12px"><small style="display:block;font-weight:600;margin-bottom:4px">'+esc(label)+'</small><select style="width:100%" onchange="boxPicSet({'+k+':+this.value})">'+PIC_LEVELS.map(([v,t])=>'<option value="'+v+'"'+(p[k]===v?' selected':'')+'>'+t+'</option>').join('')+(p[k]==null||p[k]<0||p[k]>3?'<option selected>? ('+esc(p[k])+')</option>':'')+'</select></div>').join('');
+ h+='<div><small style="display:block;font-weight:600;margin-bottom:4px">AI-SR demo (split screen: one side with AI-SR, one without)</small><select style="width:100%" onchange="boxPicSet({demo:this.value===\'1\'})"><option value="0"'+(p.demo?'':' selected')+'>Off</option><option value="1"'+(p.demo?' selected':'')+'>On</option></select></div>';
+ h+='<p id="aisrNow" style="font-weight:600;margin:10px 0 0"></p>';
+ h+='<p style="color:var(--dim);margin:10px 0 0">Applies at once to video on the box and stays after a restart. Upscaling only works on video below the output resolution (1080p on a 4K screen).</p>';
+ $('boxPic').innerHTML=h;renderStats()}
+async function loadBoxPic(){try{boxPicRender(await api('/api/boxpicture'))}catch(e){$('boxPicSec').hidden=true}}
+async function boxPicSet(o){try{boxPicRender(await api('/api/boxpicture',o));toast('Saved')}catch(e){toast(e.message,true);loadBoxPic()}}
 
 pollStatus();pollSamples();pollLogs();browseShow();
 // Back from the background (phone screen on, tab shown again): refresh at once instead of waiting for the next polls.

@@ -152,6 +152,15 @@ object AppSettings {
      */
     val updateServerUrl = string("update_server_url", UPDATE_RELEASES, SettingPolicy.NONE)
 
+    /**
+     * SlopFlix: which libraries notify about new items, and how: one `<library global key>\t<sound|vibrate|silent>` per
+     * line ([com.edde746.plezy.presentation.libraries.NewItemAlerts]).
+     */
+    val newItemAlerts = string("new_item_alerts", "", SettingPolicy.NONE)
+
+    /** SlopFlix: the newest item seen in each such library: `<library global key>\t<addedAt>` per line. */
+    val newItemSeen = string("new_item_seen", "", SettingPolicy.NONE)
+
     /** Sending crash reports; neither reset nor exported. */
     val crashReporting = bool("crash_reporting", true, SettingPolicy.NONE)
 

@@ -290,6 +290,8 @@ internal class WebRemote(private val application: PlezyApplication, private val 
                 }
                 "POST /api/nova" -> Response.json(JSONObject().put("changed", org.json.JSONArray(NovaSettings.update(body))).put("settings", NovaSettings.toJson()))
                 "POST /api/player" -> ok { playerCommand(body) }
+                "GET /api/boxpicture" -> Response.json(BoxPicture.json())
+                "POST /api/boxpicture" -> Response.json(BoxPicture.set(body))
                 "GET /api/volume" -> Response.json(volume())
                 "POST /api/volume" -> Response.json(setVolume(body))
                 "POST /api/key" -> ok { key(body.getString("key")) }
@@ -495,6 +497,7 @@ internal class WebRemote(private val application: PlezyApplication, private val 
             (d["duration"] as? Double)?.let { json.put("dur", it) }
             json.put("subDelay", d["subDelay"]).put("audioDelay", d["audioDelay"])
             json.put("autoSync", WebRemoteInfo.subtitleAutoSync.value).put("autoSyncStatus", WebRemoteInfo.subtitleAutoSyncStatus.value)
+                .put("autoSyncUnsupported", WebRemoteInfo.subtitleAutoSyncUnsupported.value ?: JSONObject.NULL)
             json.put("pulse", com.edde746.plezy.nova.NovaVideoView.activePulse).put("hwdec", d["decoder"]).put("vo", "nova (video plane)")
             json.put("nova", JSONObject(d))
         }
@@ -504,6 +507,7 @@ internal class WebRemote(private val application: PlezyApplication, private val 
     private fun playerCommand(body: JSONObject) {
         if (body.getString("cmd") == "info") return togglePlaybackInfo()
         if (body.getString("cmd") == "autoSync") {
+            if (WebRemoteInfo.subtitleAutoSyncUnsupported.value != null) return
             WebRemoteInfo.subtitleAutoSync.value = body.optBoolean("value", !WebRemoteInfo.subtitleAutoSync.value)
             return
         }

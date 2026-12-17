@@ -8,7 +8,7 @@ The FFmpeg libraries in `../src/main/jniLibs` (`libnvcodec`, `libnvformat`, `lib
   `config_full.sh`), with Nova's patches in `patches/` (`atempo.patch`, `tls_verify_default.patch`);
 - **minus** libopus (FFmpeg's own Opus decoder is used), libmysofa and every filter the Nova engine doesn't use
   (kept: abuffer, abuffersink, aformat, atempo, aresample, anull, buffer, buffersink, format, null, scale);
-- linked with dav1d 1.5.5 (`libdav1d.so`, as shipped by Nova) and Nova's prebuilt OpenSSL 3.5.5 (static);
+- linked with dav1d 1.5.5 (`libdav1d.so`, as shipped by Nova) and OpenSSL 3.5.10 (static, built from source);
 - renamed as Nova does (`libav*` → `libnv*`, `libsw*` → `libnw*`, same length) by `rename.py`.
 
 To rebuild: Android NDK 30, MSYS2 (or Linux) with make, pkg-config, perl and a host C compiler; FFmpeg `n9.1` with the

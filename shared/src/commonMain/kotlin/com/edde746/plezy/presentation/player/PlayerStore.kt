@@ -97,9 +97,9 @@ import kotlin.time.TimeSource
  * [onTimelineFocusChanged], [onFullscreenChanged]).
  *
  * - The controls hide by themselves as [PlayerChrome] has it: 5 s after the last input on a touch screen and with a
- *   remote driving the player ([PlayerChoices.playerNavigation], on for TV), 3 s with a mouse; while paused too, but
- *   with a remote. Picture in picture, a menu or the content strip, a scrub, a pointer pressed on them, a failure,
- *   loading (no first frame) and an assistive technology that moves through them one at a time
+ *   remote driving the player ([PlayerChoices.playerNavigation], on for TV and in Force TV mode), 3 s with a mouse;
+ *   while paused too, but with a remote. Picture in picture, a menu or the content strip, a scrub, a pointer pressed
+ *   on them, a failure, loading (no first frame) and an assistive technology that moves through them one at a time
  *   ([onAssistiveTechnologyChanged]) keep them up; the end of the file shows them.
  * - Keys ([onKey]): Back, Escape and Backspace act as they come up; a remote's left and right seek with the controls
  *   down and on a focused timeline, accelerating while held, one seek per press or hold ([SeekBurst]), up and down
@@ -279,6 +279,8 @@ class PlayerStore(
 
     private var pendingSeek: Double? = null
     private var pendingSeekJob: Job? = null
+    /** The engine's restarts when it took the viewer's subtitle seek: the room hears where the next one lands. */
+    private var subtitleSeekRestarts: Int? = null
     /** A burst of key seeks gathered into one ([SeekBurst]): its target is the position the timeline shows meanwhile. */
     private val burst = SeekBurst(scope) { target -> seekFromControls(target, showControls = false) }
     /** The navigation each held Back, Escape or Backspace stands for: it acts as the key comes up. */
@@ -295,6 +297,7 @@ class PlayerStore(
     private var seekSeconds = 10.0
     private var longSeekSeconds = 30.0
     private var playerNavigation: Boolean? = null
+    private var forceTvMode = false
     private var hotkeys = Hotkeys.DEFAULT
     /** The timeline's [TimelineState.motion], and the position it moves on from ([playheadMotion]). */
     private var motion: PlayheadMotion? = null
@@ -700,12 +703,16 @@ class PlayerStore(
     }
 
     /**
-     * Anything the viewer does on the player stops an automatic skip's countdown, but never one to the next episode (up
-     * next's, or credits counting down to it in its place): only dismissing it does ([dismissPrompt]).
+     * Anything the viewer does on the player stops a prompt's countdown: an automatic skip's, and up next's for the rest
+     * of the file, as for credits counting down to the next episode in its place (upstream 3.0.0-beta.7).
      */
     private fun interruptPrompt() {
-        if (!skip.counting || skip.segment?.let(::playsNextEpisode) == true) return
-        update { skip.interrupt() }
+        val nextEpisodeCountdown = upNext.counting || skip.counting && skip.segment?.let(::playsNextEpisode) == true
+        if (!skip.counting && !nextEpisodeCountdown) return
+        update {
+            skip.interrupt()
+            if (nextEpisodeCountdown) upNext.interrupt()
+        }
     }
 
     private fun handleInput(event: InputEvent): Boolean = when (event) {
@@ -1081,8 +1088,8 @@ class PlayerStore(
         }
     }
 
-    /** The D-pad drives the player: the setting, on by default on TV. */
-    private fun directional(): Boolean = playerNavigation ?: (config.profile == InputProfile.TV)
+    /** The D-pad drives the player: the setting, on by default on TV and in Force TV mode. */
+    private fun directional(): Boolean = playerNavigation ?: (config.profile == InputProfile.TV || forceTvMode)
 
     private fun canControl(): Boolean = watchUi?.canControl != false
 
@@ -1287,7 +1294,10 @@ class PlayerStore(
             PlayerCommand.CycleAudio -> cycleAudio()
             PlayerCommand.CycleSubtitles -> cycleSubtitles()
             PlayerCommand.ToggleSubtitles -> toggleSubtitles()
-            is PlayerCommand.SubtitleSeek -> if (engineState.loaded) engine.subtitleSeek(command.forward)
+            is PlayerCommand.SubtitleSeek -> if (engineState.loaded) {
+                subtitleSeekRestarts = engineState.playbackRestarts
+                engine.subtitleSeek(command.forward)
+            }
             PlayerCommand.Screenshot -> if (engineState.loaded) engine.screenshot { saved ->
                 scope.launch { update { if (saved) showOsd(T.player.osd.screenshotSaved, OsdIcon.SCREENSHOT) else showOsd(T.player.osd.screenshotFailed) } }
             }
@@ -2240,8 +2250,9 @@ class PlayerStore(
     private fun seekTo(seconds: Double, engineSeek: Boolean = true): Double {
         val duration = seekDuration()
         val target = seekTarget(seconds)
-        // A seek elsewhere supersedes a key burst's target; the burst's own has left it already.
+        // A seek elsewhere supersedes a key burst's target and a subtitle seek; the burst's own has left it already.
         burst.cancel()
+        subtitleSeekRestarts = null
         pendingSeek = target
         pendingSeekJob?.cancel()
         pendingSeekJob = scope.launch {
@@ -2755,6 +2766,7 @@ class PlayerStore(
         seekSeconds = choices.seekSeconds.toDouble()
         longSeekSeconds = choices.longSeekSeconds.toDouble()
         playerNavigation = choices.playerNavigation
+        forceTvMode = choices.forceTvMode
         hotkeys = choices.hotkeys
         val shadersBefore = customShaders
         customShaders = choices.customShaders
@@ -2835,6 +2847,12 @@ class PlayerStore(
         pendingSeek?.let { target ->
             if (abs(playedPosition() - target) < settledSeconds()) clearPendingSeek()
         }
+        subtitleSeekRestarts?.let { restarts ->
+            if (new.playbackRestarts > restarts) {
+                subtitleSeekRestarts = null
+                watch?.onLocalSeek(new.positionSeconds)
+            }
+        }
         // A new file: nothing about the old one carries over, not even a track choice still on its way (the new file's
         // ids are other tracks). A live rewind's reopen is the same file, its window kept.
         if (old.loaded && !new.loaded && rewindWindow() == null) {
@@ -2842,6 +2860,7 @@ class PlayerStore(
             hoverPreview = null
             burst.cancel()
             clearPendingSeek()
+            subtitleSeekRestarts = null
             audioTrack.clear()
             subtitleTrack.clear()
             secondSubtitleTrack.clear()

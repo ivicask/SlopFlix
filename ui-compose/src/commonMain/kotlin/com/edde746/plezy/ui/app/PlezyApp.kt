@@ -86,20 +86,22 @@ import androidx.compose.runtime.setValue
 import com.edde746.plezy.presentation.metadata.UnmatchConfirm
 import com.edde746.plezy.ui.components.ConfirmDialog
 import com.edde746.plezy.ui.components.LocalAppVisible
+import com.edde746.plezy.ui.components.LocalCardText
 import com.edde746.plezy.ui.components.LocalOpenRoute
 import com.edde746.plezy.ui.components.OverlayHostBox
+import com.edde746.plezy.ui.components.rememberCardText
 import com.edde746.plezy.ui.components.appArea
 import com.edde746.plezy.ui.components.beyond
 import com.edde746.plezy.ui.components.SystemBackHandler
 import com.edde746.plezy.ui.components.backOnKeyUp
 import com.edde746.plezy.ui.components.TimedToast
-import com.edde746.plezy.ui.focus.FocusVisibility
-import com.edde746.plezy.ui.focus.LocalFocusVisibility
-import com.edde746.plezy.ui.focus.LocalScreenFocus
-import com.edde746.plezy.ui.focus.ScreenFocus
-import com.edde746.plezy.ui.focus.arrowKeyFocus
-import com.edde746.plezy.ui.focus.focusGate
-import com.edde746.plezy.ui.focus.trackFocusVisibility
+import dev.edde746.focus.FocusVisibility
+import dev.edde746.focus.LocalFocusVisibility
+import dev.edde746.focus.LocalScreenFocus
+import dev.edde746.focus.ScreenFocus
+import dev.edde746.focus.arrowKeyFocus
+import dev.edde746.focus.focusGate
+import dev.edde746.focus.trackFocusVisibility
 import com.edde746.plezy.ui.home.HomeScreen
 import com.edde746.plezy.ui.detail.CollectionScreen
 import com.edde746.plezy.ui.detail.MediaDetailScreen
@@ -248,8 +250,14 @@ internal fun PlezyFrame(
                 // The theme's background drawn before [modifier]'s insets: under the system bars too.
                 val background = if (transparent) Color.Transparent else MaterialTheme.colorScheme.background
                 val frame = Modifier.background(background).then(modifier)
-                AdaptiveLayout(formFactor, frame.trackFocusVisibility(focusVisibility, tv = formFactor == FormFactor.TV).arrowKeyFocus(), device = platform.formFactor) {
-                    CompositionLocalProvider(LocalAppearance provides (appearance ?: LocalAppearance.current)) {
+                val tracked = frame.trackFocusVisibility(focusVisibility, tv = formFactor == FormFactor.TV, hidesCursor = true)
+                AdaptiveLayout(formFactor, tracked.arrowKeyFocus(), device = platform.formFactor) {
+                    // Upstream perf (27ad56e15): one text measurer shared by every card.
+                    val cardText = rememberCardText()
+                    CompositionLocalProvider(
+                        LocalAppearance provides (appearance ?: LocalAppearance.current),
+                        LocalCardText provides cardText,
+                    ) {
                         OverlayHostBox(Modifier.fillMaxSize().layoutProbe("app", reportsFocus = false)) { content() }
                     }
                 }

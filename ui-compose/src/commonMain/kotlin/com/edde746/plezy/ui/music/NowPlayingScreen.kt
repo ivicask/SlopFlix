@@ -139,10 +139,10 @@ import com.edde746.plezy.ui.components.ItemMenuEntry
 import com.edde746.plezy.ui.components.ItemMenuSection
 import com.edde746.plezy.ui.components.SectionedItemMenu
 import com.edde746.plezy.ui.components.PlezySheet
-import com.edde746.plezy.ui.components.overlayOpener
+import dev.edde746.focus.overlayOpener
 import com.edde746.plezy.ui.components.scaleDownToFit
-import com.edde746.plezy.ui.focus.isFocusVisible
-import com.edde746.plezy.ui.focus.sliderKeys
+import dev.edde746.focus.isFocusVisible
+import dev.edde746.focus.sliderKeys
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.image.RemoteImage
 import com.edde746.plezy.ui.image.reducedEffects
@@ -738,8 +738,11 @@ private fun MusicSlider(
         disabledActiveTrackColor = PlezyColors.Text,
         disabledInactiveTrackColor = PlezyColors.Text.copy(alpha = 0.3f),
     )
+    // Material 3 1.13: the Slider with a custom thumb and track takes a SliderState (upstream beta 10's form).
+    val state = remember { SliderState(value) }
+    state.value = value
     Slider(
-        value = value,
+        state = state,
         onValueChange = onValueChange,
         onValueChangeFinished = onValueChangeFinished,
         enabled = enabled,

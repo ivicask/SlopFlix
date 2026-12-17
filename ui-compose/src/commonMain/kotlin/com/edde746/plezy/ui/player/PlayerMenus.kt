@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -172,6 +173,7 @@ internal fun PlayerMenuSheet(
     val pip = LocalPictureInPictureHost.current
     val pipFailed = LocalPictureInPictureFailed.current
     PlezySheet(
+        overVideo = true,
         onDismiss = { onCommand(PlayerCommand.CloseMenu) },
         modifier = Modifier
             .onPreviewKeyEvent { event ->
@@ -245,7 +247,7 @@ internal fun PlayerMenuPanel(
                 isTraversalGroup = true
             },
         shape = PanelShape,
-        color = PlezyColors.Panel,
+        color = PlezyColors.PlayerPanel,
         contentColor = PlezyColors.OnVideo,
     ) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
@@ -1035,14 +1037,17 @@ internal fun PageEntry(icon: ImageVector?, label: String, value: String, modifie
 private fun AutoSyncEntry() {
     val on by com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSync.collectAsState()
     val status by com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSyncStatus.collectAsState()
+    // Greyed out, and shown off, while the subtitle on is one it can't read; the switch keeps its setting for the next one.
+    val unsupported by com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSyncUnsupported.collectAsState()
     OptionSwitch(
         PlezyIcons.Subtitles,
         "Auto-sync (experimental)",
-        on,
+        on && unsupported == null,
         adjustedProbe = null,
         onToggle = { com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSync.value = !on },
         modifier = Modifier.layoutProbe("player.menu.autosync"),
-        detail = status.takeIf { on && it.isNotEmpty() },
+        detail = unsupported ?: status.takeIf { on && it.isNotEmpty() },
+        enabled = unsupported == null,
     )
 }
 
@@ -1231,11 +1236,12 @@ private fun StepSlider(
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     val colors = SliderDefaults.colors(thumbColor = PlezyColors.Text, activeTrackColor = PlezyColors.Text, inactiveTrackColor = PlezyColors.Hairline)
+    val state = remember(range) { SliderState(value, trackRange = range) }
+    state.value = value
     Slider(
-        value = value,
+        state = state,
         onValueChange = onValueChange,
         onValueChangeFinished = onValueChangeFinished,
-        valueRange = range,
         interactionSource = interactions,
         thumb = { SliderDefaults.Thumb(interactions, colors = colors, thumbSize = if (focused) DpSize(18.dp, 18.dp) else DpSize(12.dp, 12.dp)) },
         track = { state -> SliderDefaults.Track(state, Modifier.height(3.dp), colors = colors, drawStopIndicator = null, thumbTrackGapSize = 0.dp) },

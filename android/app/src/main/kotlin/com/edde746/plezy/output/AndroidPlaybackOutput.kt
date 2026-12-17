@@ -45,6 +45,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * renegotiates the mode, two quick steps where together they can take a sink chain many seconds. A mode switch of a
  * later playback cancels that pending restore. Main thread.
  */
+/** What the last playback asked of the display, for the web remote's log page. */
+internal object OutputStatus {
+    /** The plan asks for a mode (frame rate or resolution matching on); null before any playback. */
+    @Volatile var matching: Boolean? = null
+    @Volatile var wanted: DisplayMode? = null
+    @Volatile var fps: Double? = null
+    /** How the last switch went, in words. */
+    @Volatile var result: String = ""
+}
+
 internal class AndroidPlaybackOutput(
     context: Context,
     private val engine: AndroidOutputEngine,
@@ -87,6 +97,7 @@ internal class AndroidPlaybackOutput(
             val mode = DeviceOutput.display(context)?.current ?: return
             if (mode == shown.value) return
             shown.value = mode
+            com.edde746.plezy.ui.focus.DisplayPace.slow = mode.refreshRate < 40.0
             Log.i(TAG, "Display mode now ${mode.id} (${mode.width}x${mode.height} at ${mode.refreshRate} Hz)")
         }
     }
@@ -104,6 +115,7 @@ internal class AndroidPlaybackOutput(
     override suspend fun display(): DisplayInfo {
         val display = DeviceOutput.display(context) ?: DisplayInfo(emptyList(), null, hdrSupported = false, hdrEnabled = false)
         shown.value = display.current
+        com.edde746.plezy.ui.focus.DisplayPace.slow = (display.current?.refreshRate ?: 60.0) < 40.0
         if (!listening) {
             displays?.registerDisplayListener(modes, handler)
             listening = true
@@ -131,16 +143,27 @@ internal class AndroidPlaybackOutput(
         } else {
             applyPassthrough()
         }
-        val target = plan.mode
-        if (target == null) {
+        val planned = plan.mode
+        OutputStatus.matching = planned != null
+        OutputStatus.wanted = planned
+        OutputStatus.fps = plan.frameRate
+        OutputStatus.result = if (planned == null) "off: the display keeps its own mode" else "asked"
+        if (planned == null) {
             requestMode(0)
             return
         }
         cancelPendingRestore()
+        // A display numbers its modes anew after HDMI renegotiates (a switch, a receiver waking): the plan's number can
+        // be gone, and asking for it changes nothing. The mode is looked up again by size and rate.
+        val now = DeviceOutput.display(context)
+        now?.current?.let { shown.value = it }
+        val target = now?.modes?.firstOrNull { sameMode(it, planned) } ?: planned
+        if (target.id != planned.id) Log.i(TAG, "Mode ${planned.id} is now numbered ${target.id}")
         val start = shown.value
-        if (target.id == start?.id) {
-            Log.i(TAG, "The display already shows mode ${target.id}: pinned")
-            requestMode(target.id)
+        if (start != null && sameMode(target, start)) {
+            Log.i(TAG, "The display already shows mode ${start.id}: pinned")
+            OutputStatus.result = "already on it"
+            requestMode(start.id)
             return
         }
         val refused = refusedModes(context)
@@ -149,6 +172,7 @@ internal class AndroidPlaybackOutput(
             // A phone switches its own panel (no HDMI or receiver to renegotiate), and a display that ignored this
             // mode before will again: ask for it, don't hold playback for it.
             Log.i(TAG, "Asking for mode ${target.id} without holding playback (${if (isTv) "not taken before" else "not a TV"})")
+            OutputStatus.result = if (isTv) "asked again (refused before)" else "asked"
             requestMode(target.id)
             return
         }
@@ -163,9 +187,10 @@ internal class AndroidPlaybackOutput(
             Log.i(TAG, "Switching the display to mode ${target.id} (${target.width}x${target.height} at ${target.refreshRate} Hz) for ${plan.frameRate} fps")
             val switched = ModeSwitch.await(shown, target, start?.id ?: NO_MODE, plan.frameRate ?: 0.0, plan.switchDelaySeconds * 1_000L)
             Log.i(TAG, "Display switch ${if (switched) "done" else "not taken by the display"}: mode ${shown.value?.id}")
+            OutputStatus.result = if (switched) "switched" else "the display did not switch"
             if (switched) {
                 engine.refreshDecoder()
-            } else if (shown.value?.id == start?.id) {
+            } else if (shown.value?.id == start?.id && shown.value?.let { sameMode(it, target) } != true) {
                 rememberRefused(context, modeKey)
             }
         } finally {
@@ -229,16 +254,24 @@ internal class AndroidPlaybackOutput(
     }
 
     private companion object {
-        /** Modes (`WxH@Hz`) the display did not take when asked, kept across restarts: later plays don't hold for them. */
+        /** The same mode, whatever number the display gives it now. */
+        fun sameMode(a: DisplayMode, b: DisplayMode) =
+            a.width == b.width && a.height == b.height && kotlin.math.abs(a.refreshRate - b.refreshRate) < 0.01
+
+        /**
+         * Modes (`WxH@Hz`) the display did not take when asked, kept across restarts: later plays don't hold for them.
+         * "refused2": the list kept before also held modes only asked for by a number the display had given up.
+         */
         fun refusedModes(context: Context): Set<String> =
-            context.getSharedPreferences("display_modes", Context.MODE_PRIVATE).getStringSet("refused", emptySet()) ?: emptySet()
+            context.getSharedPreferences("display_modes", Context.MODE_PRIVATE).getStringSet(REFUSED, emptySet()) ?: emptySet()
 
         fun rememberRefused(context: Context, key: String) {
             val prefs = context.getSharedPreferences("display_modes", Context.MODE_PRIVATE)
-            prefs.edit().putStringSet("refused", refusedModes(context) + key).apply()
+            prefs.edit().putStringSet(REFUSED, refusedModes(context) + key).remove("refused").apply()
             Log.i(TAG, "Remembered: the display does not take $key")
         }
         const val TAG = "PlaybackOutput"
+        const val REFUSED = "refused2"
 
         /** No display mode: what a switch started from when the display's mode wasn't known. */
         const val NO_MODE = -1

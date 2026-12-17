@@ -37,8 +37,9 @@ public class LibAvos {
     public interface AudioRouteListener { void onAudioRouteChanged(); }
     private static AudioRouteListener sAudioRouteListener;
     private static final android.os.Handler sRouteHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-    private static android.media.AudioTrack sObservedTrack;
-    private static android.media.AudioDeviceInfo sRoutedDevice;
+    private static final Object sRouteLock = new Object();
+    private static volatile android.media.AudioTrack sObservedTrack;
+    private static volatile android.media.AudioDeviceInfo sRoutedDevice;
     private static Object sRoutingListener;
 
     public static void setAudioRouteListener(AudioRouteListener listener) {
@@ -98,10 +99,8 @@ public class LibAvos {
     private static volatile float sVolume = 1f;
 
     public static void setPlaybackVolume(float volume) {
-        sRouteHandler.post(() -> {
-            sVolume = volume;
-            applyVolume(sObservedTrack);
-        });
+        sVolume = volume;
+        synchronized (sRouteLock) { applyVolume(sObservedTrack); }
     }
 
     private static void applyVolume(android.media.AudioTrack track) {
@@ -112,62 +111,66 @@ public class LibAvos {
     /** Plezy diagnostics: the AudioTrack Nova plays through now (null between files). */
     public static android.media.AudioTrack currentAudioTrack() { return sObservedTrack; }
 
-    // Called from native AudioTrack creation/close threads; all ownership is on main.
+    // Nova 6.6.15 (aos-MediaLib 940df10): AVOS calls forgetAudioRoute immediately before AudioTrack.release() on
+    // close and reconfiguration. Complete all listener changes on the calling thread: Android can free the native
+    // callback storage during release.
     public static void observeAudioRoute(android.media.AudioTrack track) {
-        sRouteHandler.post(() -> {
-            if (sObservedTrack != null && sRoutingListener != null) {
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        AudioRoutingApi24.removeListener(sObservedTrack, sRoutingListener);
-                    } else {
-                        AudioRoutingApi23.removeListener(sObservedTrack, sRoutingListener);
-                    }
-                } catch (RuntimeException ignored) { }
-            }
+        synchronized (sRouteLock) {
+            if (track == sObservedTrack) return;
+            detachAudioRouteLocked();
+            if (track == null) return;
             sObservedTrack = track;
             applyVolume(track);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                sRoutingListener = AudioRoutingApi24.createListener();
-            } else {
-                sRoutingListener = AudioRoutingApi23.createListener();
-            }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    sRoutingListener = AudioRoutingApi24.createListener();
                     AudioRoutingApi24.addListener(track, sRoutingListener, sRouteHandler);
                 } else {
+                    sRoutingListener = AudioRoutingApi23.createListener();
                     AudioRoutingApi23.addListener(track, sRoutingListener, sRouteHandler);
                 }
-                publishAudioRoute(track);
-            } catch (RuntimeException ignored) { }
-        });
+            } catch (RuntimeException ignored) {
+                detachAudioRouteLocked();
+                return;
+            }
+        }
+        // Only delivery is asynchronous. A stale message cannot touch a released track.
+        sRouteHandler.post(() -> publishAudioRoute(track));
     }
 
     private static void publishAudioRoute(android.media.AudioTrack track) {
-        if (track != sObservedTrack) return;
-        android.media.AudioDeviceInfo device;
-        try { device = track.getRoutedDevice(); }
-        catch (RuntimeException ignored) { return; }
-        if (device == null) return; // A paused track is not evidence of a new route.
-        sRoutedDevice = device;
+        synchronized (sRouteLock) {
+            if (track != sObservedTrack) return;
+            android.media.AudioDeviceInfo device;
+            try { device = track.getRoutedDevice(); }
+            catch (RuntimeException ignored) { return; }
+            if (device == null) return; // A paused track is not evidence of a new route.
+            sRoutedDevice = device;
+        }
+        // Application callbacks can reconfigure playback. Never hold the lock here.
         if (sAudioRouteListener != null) sAudioRouteListener.onAudioRouteChanged();
     }
 
     public static void forgetAudioRoute(android.media.AudioTrack track) {
-        sRouteHandler.post(() -> {
-            if (sObservedTrack != track) return;
-            try {
-                if (sRoutingListener != null) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        AudioRoutingApi24.removeListener(track, sRoutingListener);
-                    } else {
-                        AudioRoutingApi23.removeListener(track, sRoutingListener);
-                    }
-                }
-            } catch (RuntimeException ignored) { }
-            sObservedTrack = null;
-            sRoutingListener = null;
-            sRoutedDevice = null;
-        });
+        synchronized (sRouteLock) {
+            if (track == sObservedTrack) detachAudioRouteLocked();
+        }
+    }
+
+    private static void detachAudioRouteLocked() {
+        android.media.AudioTrack track = sObservedTrack;
+        Object listener = sRoutingListener;
+        sObservedTrack = null;
+        sRoutingListener = null;
+        sRoutedDevice = null;
+        if (listener == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                AudioRoutingApi24.removeListener(track, listener);
+            } else {
+                AudioRoutingApi23.removeListener(track, listener);
+            }
+        } catch (RuntimeException ignored) { }
     }
 
     public interface AudioTransformer {

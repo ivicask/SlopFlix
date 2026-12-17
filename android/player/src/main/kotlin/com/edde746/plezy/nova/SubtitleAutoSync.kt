@@ -339,7 +339,9 @@ internal class SubtitleAutoSync(
             // Far from where the fit was last sure: its delay there, held. A speed ratio carried on past the evidence
             // drifted the delay the wrong way.
             live != null -> (delayAt(lastSurePos ?: p, live.first, live.second) * 1000).roundToInt() to "live"
-            else -> return
+            // No fit yet and nothing learned near here: the nearest delay learned elsewhere in the film beats none
+            // (a subtitle that is off is usually off by about the same all along). Shown as likely until a fit.
+            else -> memory.filter { it.sure }.ifEmpty { memory }.minByOrNull { abs(it.at - p) }?.let { it.ms to "likely" } ?: return
         }
         val last = applied
         if (last != null && abs(ms - last) < MIN_STEP_MS) return

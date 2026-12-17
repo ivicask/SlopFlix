@@ -95,6 +95,8 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Plezy">
         <uses-library android:name="android.car" android:required="false" />
+        <!-- Amlogic boxes: the vendor's SystemControl client, for the AI picture controls of the web remote. -->
+        <uses-library android:name="droidlogic.software.core" android:required="false" />
         <!-- One activity holds the whole app: configuration changes (rotation, folding, resizing, dark mode, entering and
              leaving picture-in-picture) don't recreate it, and a launch while it runs brings it back as it was.
              turnScreenOn lets a link that arrives during the screensaver wake the device; set at runtime it comes too

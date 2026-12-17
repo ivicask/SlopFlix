@@ -1,5 +1,6 @@
 package com.edde746.plezy.ui.components
 
+import dev.edde746.focus.FocusOpener
 import androidx.collection.intListOf
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
@@ -107,7 +108,7 @@ import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
 import com.edde746.plezy.ui.adaptive.LocalWindowSize
 import com.edde746.plezy.ui.focus.StayInViewSpec
-import com.edde746.plezy.ui.focus.arrowKeyFocus
+import dev.edde746.focus.arrowKeyFocus
 import com.edde746.plezy.ui.focus.desktopApp
 import com.edde746.plezy.ui.focus.focusReach
 import com.edde746.plezy.ui.icons.PlezyIcons
@@ -319,6 +320,9 @@ fun ItemMenu(
     media: Boolean = false,
     contentTitle: Boolean = false,
 ) {
+    var mounted by remember { mutableStateOf(expanded) }
+    if (expanded) mounted = true
+    if (!mounted) return
     // Destructive entries at the end (Delete from server) sit apart, under a divider.
     val trailing = entries.takeLastWhile { it.destructive }.size
     val sections = if (trailing == 0 || trailing == entries.size) {
@@ -345,6 +349,9 @@ fun SectionedItemMenu(
     media: Boolean = false,
     contentTitle: Boolean = false,
 ) {
+    var mounted by remember { mutableStateOf(expanded) }
+    if (expanded) mounted = true
+    if (!mounted) return
     val pages = remember { MenuPages() }
     // Each opening starts at the top level.
     if (expanded && !pages.open) pages.reset()
@@ -561,6 +568,9 @@ internal fun MenuSectionTitle(text: String) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PlezyDropdownMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    var mounted by remember { mutableStateOf(expanded) }
+    if (expanded) mounted = true
+    if (!mounted) return
     val window = LocalWindowSize.current
     val host = LocalOverlayHost.current
     val focus = remember { MenuFocus() }
@@ -976,6 +986,9 @@ fun ChoiceMenu(
     closeOnPick: Boolean = true,
     contentTitle: Boolean = false,
 ) {
+    var mounted by remember { mutableStateOf(expanded) }
+    if (expanded) mounted = true
+    if (!mounted) return
     val pick = { index: Int ->
         onPick(index)
         if (closeOnPick) onDismiss()
