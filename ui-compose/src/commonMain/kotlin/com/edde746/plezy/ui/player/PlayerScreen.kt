@@ -112,8 +112,9 @@ import com.edde746.plezy.ui.components.LocalBackPress
 import com.edde746.plezy.ui.components.SystemBackHandler
 import com.edde746.plezy.ui.components.appArea
 import com.edde746.plezy.ui.components.beyond
-import com.edde746.plezy.ui.focus.focusHome
-import com.edde746.plezy.ui.focus.ownsArrows
+import com.edde746.plezy.ui.focus.DisplayPace
+import dev.edde746.focus.focusHome
+import dev.edde746.focus.ownsArrows
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.probe.perfMark
 import com.edde746.plezy.ui.theme.OnVideoTheme
@@ -556,7 +557,7 @@ private fun BoxScope.PlayerOverlays(
     // Over the error, above its black: Back and the title stay over it, with no scrim to dim its column.
     val overError = state.error != null
     // The controls step aside while the subtitles' size and position are adjusted: the subtitles show unhidden.
-    AnimatedVisibility(state.controlsVisible && state.menu?.compactBar != true, Modifier.zIndex(if (overError) 1f else 0f), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+    AnimatedVisibility(state.controlsVisible && state.menu?.compactBar != true, Modifier.zIndex(if (overError) 1f else 0f), enter = DisplayPace.fadeIn(200), exit = DisplayPace.fadeOut(200)) {
         Box(Modifier.fillMaxSize().then(underMenu)) {
             if (!overError) {
                 val titleBottom = topReach?.let { it.bottom + videoTop.toFloat() } ?: 0f
@@ -575,7 +576,7 @@ private fun BoxScope.PlayerOverlays(
             // Over the error, the top bar's title and Back alone: nothing behind its black to reach. Nothing else before
             // the first frame. A scrub's preview rises over it, so it fades out while the viewer scrubs and back after.
             if (centreTransport) {
-                AnimatedVisibility(!state.scrubbing, Modifier.align(Alignment.Center), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+                AnimatedVisibility(!state.scrubbing, Modifier.align(Alignment.Center), enter = DisplayPace.fadeIn(200), exit = DisplayPace.fadeOut(200)) {
                     CentreTransport(
                         state,
                         focus,
@@ -638,8 +639,8 @@ private fun BoxScope.PlayerOverlays(
         AnimatedVisibility(
             state.level != null,
             Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 20.dp),
-            enter = fadeIn(tween(160)),
-            exit = fadeOut(tween(160)),
+            enter = DisplayPace.fadeIn(160),
+            exit = DisplayPace.fadeOut(160),
         ) {
             LevelBar(level, state.hdrPicture)
         }
@@ -678,7 +679,7 @@ private fun BoxScope.PlayerOverlays(
     // down, in the bottom-trailing corner at their own margins. The card and the prompt button move as the controls
     // fade: the sleep timer's question over the button, should both come at once.
     if (cornerShown) {
-        val up by animateFloatAsState(if (state.controlsVisible) 1f else 0f, tween(200), label = "corner")
+        val up by animateFloatAsState(if (state.controlsVisible) 1f else 0f, DisplayPace.spec(200), label = "corner")
         Column(
             Modifier.align(Alignment.BottomEnd)
                 .padding(horizontal = metrics.edge)
@@ -773,8 +774,8 @@ private fun BoxScope.SeekMessage(badge: SkipBadge?, hdr: Boolean, edge: Dp) {
         AnimatedVisibility(
             badge != null,
             Modifier.align(if (shown.forward) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = edge),
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(300)),
+            enter = DisplayPace.fadeIn(150),
+            exit = DisplayPace.fadeOut(300),
         ) {
             OsdMessage(shown.label, if (shown.forward) PlezyIcons.FastForward else PlezyIcons.FastRewind, hdr, probe = "player.skipBadge")
         }
@@ -790,7 +791,7 @@ private fun PlayPauseMessage(flash: TransportFlash?, hdr: Boolean, modifier: Mod
     val last = remember { arrayOfNulls<TransportFlash>(1) }
     flash?.let { last[0] = it }
     val shown = last[0] ?: return
-    AnimatedVisibility(flash != null, modifier, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
+    AnimatedVisibility(flash != null, modifier, enter = DisplayPace.fadeIn(150), exit = DisplayPace.fadeOut(150)) {
         OsdMessage(
             if (shown.paused) T.videoControls.playbackPaused else T.videoControls.playbackResumed,
             if (shown.paused) PlezyIcons.Pause else PlezyIcons.PlayArrow,
@@ -834,8 +835,8 @@ private fun BoxScope.ScreenLockShield(lock: ScreenLockState, hdr: Boolean, onCom
             AnimatedVisibility(
                 lock.unlock != null,
                 Modifier.align(Alignment.TopCenter).padding(top = 16.dp),
-                enter = fadeIn(tween(200)),
-                exit = fadeOut(tween(200)),
+                enter = DisplayPace.fadeIn(200),
+                exit = DisplayPace.fadeOut(200),
             ) {
                 UnlockButtonPill(unlock, hdr, onUnlock = { command(PlayerCommand.UnlockPress) }, Modifier.onGloballyPositioned { button = it.boundsInRoot() })
             }

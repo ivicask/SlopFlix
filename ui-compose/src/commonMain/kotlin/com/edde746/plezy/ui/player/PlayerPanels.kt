@@ -102,7 +102,8 @@ import com.edde746.plezy.strings.T
 import com.edde746.plezy.ui.components.ButtonStyle
 import com.edde746.plezy.ui.components.PlezyButton
 import com.edde746.plezy.ui.components.beyond
-import com.edde746.plezy.ui.focus.isFocusVisible
+import com.edde746.plezy.ui.focus.DisplayPace
+import dev.edde746.focus.isFocusVisible
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.theme.PlezyColors
@@ -176,13 +177,13 @@ internal fun BoxScope.PlaybackInfoCard(sections: List<InfoSection>, rooms: List<
     arranged?.let { card -> last[0] = Triple(card, rooms[card.room], card.columns.map { column -> column.maxOf { widths.getValue(it.id).label }.dp }) }
     val (card, room, labels) = last[0] ?: return
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    val x by animateDpAsState(if (ltr) room.right - card.width.dp else room.left, tween(200), label = "infoX")
-    val y by animateDpAsState(room.top, tween(200), label = "infoY")
+    val x by animateDpAsState(if (ltr) room.right - card.width.dp else room.left, DisplayPace.spec(200), label = "infoX")
+    val y by animateDpAsState(room.top, DisplayPace.spec(200), label = "infoY")
     AnimatedVisibility(
         visible && arranged != null,
         Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset(x, y),
-        enter = fadeIn(tween(200)),
-        exit = fadeOut(tween(200)),
+        enter = DisplayPace.fadeIn(200),
+        exit = DisplayPace.fadeOut(200),
     ) {
         InfoCard(card, labels, text, metrics)
     }
@@ -195,7 +196,7 @@ private fun InfoCard(card: InfoCardLayout, labels: List<Dp>, text: InfoText, met
             Modifier.layoutProbe("player.playbackInfo")
                 .clearAndSetSemantics { }
                 .requiredWidth(card.width.dp)
-                .background(PlezyColors.Panel, PanelShape)
+                .background(PlezyColors.PlayerPanel, PanelShape)
                 .padding(metrics.padding),
             verticalArrangement = Arrangement.spacedBy(metrics.sectionGap),
         ) {
@@ -348,7 +349,7 @@ internal fun StillWatchingCard(stillWatching: StillWatchingState, focus: PlayerF
     Surface(
         modifier.width(if (tv) CornerTvWidth else CornerWidth),
         shape = PanelShape,
-        color = PlezyColors.Panel,
+        color = PlezyColors.PlayerPanel,
         contentColor = PlezyColors.OnVideo,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

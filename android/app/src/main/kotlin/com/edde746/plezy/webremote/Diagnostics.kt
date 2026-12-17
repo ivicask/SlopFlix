@@ -86,6 +86,15 @@ internal class Diagnostics(private val context: Context, private val describe: (
     private var novaLastWall = 0L
     private var novaPrevFrameMs = -1L
     private var novaDrops = 0L
+
+    // The wall time of Nova's last log line of any kind, and how much of this sample its log was silent. Its player
+    // thread logs every ~20 ms while it plays (audio writes, frames), so a silence longer than [LOG_SILENCE_MS] is
+    // lines lost, not frames: logd drops a busy writer's lines while a new reader attaches (measured on the Amlogic box,
+    // 0.4-2 s at each `logcat` start, the video meanwhile reaching the compositor at full rate). A gap in the frame
+    // times across such a silence is not counted as dropped, and the silence is left out of the shown frame rate.
+    private var novaLastLineWall = 0L
+    private var novaSilentMs = 0L
+    private var novaLogGap = false
     private var novaAvSumMs = 0L
     private var novaAvCount = 0
     private var novaLoadId: String? = null
@@ -145,6 +154,7 @@ internal class Diagnostics(private val context: Context, private val describe: (
     fun stop() {
         for (tick in ticks) tick.cancel(false)
         ticks = emptyList()
+        stopLogReader()
         synchronized(lock) { closeWriter() }
         recording = false
     }
@@ -366,6 +376,21 @@ internal class Diagnostics(private val context: Context, private val describe: (
         // The subtitle fonts, where the renderer maps them from their files (a font it reads whole shows in nativeMb instead).
         fontMappings()?.let { (count, kb) -> json.put("fontMaps", count).put("fontMapKb", kb) }
 
+        // Frame rate switching: what the playback asked for and what the display shows now.
+        try {
+            val now = com.edde746.plezy.output.DeviceOutput.display(context)?.current
+            val st = com.edde746.plezy.output.OutputStatus
+            JSONObject().apply {
+                now?.let { put("screenHz", it.refreshRate).put("screen", "${it.width}x${it.height}") }
+                st.matching?.let { put("matching", it) }
+                st.wanted?.let { put("wantHz", it.refreshRate) }
+                st.fps?.let { put("fps", it) }
+                put("result", st.result)
+                // The box's AI-SR level: it applies it to video lower than the screen (by height alone).
+                BoxPicture.aisrLevel()?.let { put("aisr", it) }
+            }.let { json.put("output", it) }
+        } catch (_: Exception) {}
+
         // The playback.
         val nova = com.edde746.plezy.nova.NovaPlayerEngine.current?.diagProperties()?.takeIf { it.isNotEmpty() }?.let { novaStats(it) }
         val stats = nova
@@ -509,10 +534,13 @@ internal class Diagnostics(private val context: Context, private val describe: (
             novaLoadId = load
             novaDrops = 0
             novaPrevFrameMs = -1
+            novaLastLineWall = 0
+            novaLogGap = false
         }
         out["frame-drop-count"] = novaDrops.toString()
-        val span = novaLastWall - novaFirstWall
+        val span = novaLastWall - novaFirstWall - novaSilentMs
         out["estimated-vf-fps"] = if (novaFrames > 1 && span > 0) ((novaFrames - 1) * 1000.0 / span).toString() else "0"
+        novaSilentMs = 0
         if (novaAvCount > 0) out["avsync"] = (novaAvSumMs.toDouble() / novaAvCount / 1000.0).toString()
         try {
             com.archos.medialib.LibAvos.currentAudioTrack()?.let { out["audio-underruns"] = it.underrunCount.toString() }
@@ -521,6 +549,49 @@ internal class Diagnostics(private val context: Context, private val describe: (
         novaAvSumMs = 0
         novaAvCount = 0
         return out
+    }
+
+    // The system log as it comes ([ensureLogReader]): one logcat left running, its lines queued for each sample.
+    private val logLines = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    @Volatile private var logReader: java.lang.Process? = null
+    private var logReaderDebug: Boolean? = null
+
+    /**
+     * Keeps one logcat reading this process's lines as they are written, with Nova's at debug level when [debug]. A
+     * `logcat -d -T <time>` at every sample made the log daemon search its whole buffer for the new lines, the longer the
+     * fuller it got, and while it searched Nova's line for each frame waited: its video thread woke up to 90 ms late and
+     * skipped 1–3 frames at every sample (a TV box, 24 fps). A reader left running is handed each line as it comes.
+     */
+    private fun ensureLogReader(debug: Boolean) {
+        val running = logReader
+        val alive = running != null && try { running.exitValue(); false } catch (_: IllegalThreadStateException) { true }
+        if (alive && logReaderDebug == debug) return
+        running?.destroy()
+        logReaderDebug = debug
+        val process = try {
+            ProcessBuilder(
+                "logcat", "-v", "threadtime", "-T", logcatSince, "--pid=${Process.myPid()}", "*:W", "Choreographer:I",
+                // Nova's native player: its decisions (decoder, passthrough, audio route) at debug level when debug logging is on.
+                if (debug) "avos_player:D" else "avos_player:W",
+                "libavos:I",
+            ).redirectErrorStream(true).start()
+        } catch (e: Exception) {
+            logReader = null
+            return
+        }
+        logReader = process
+        Thread({
+            try {
+                process.inputStream.bufferedReader().forEachLine { if (logLines.size < MAX_QUEUED_LOG_LINES) logLines.add(it) }
+            } catch (_: Exception) {}
+        }, "diag-logcat").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    private fun stopLogReader() {
+        logReader?.destroy()
+        logReader = null
+        logReaderDebug = null
+        logLines.clear()
     }
 
     private fun captureLogcat(json: JSONObject) {
@@ -535,19 +606,9 @@ internal class Diagnostics(private val context: Context, private val describe: (
         }
         val fps = com.edde746.plezy.nova.NovaPlayerEngine.current?.diagProperties()?.get("container-fps")?.toDoubleOrNull()
         val frameMs = if (fps != null && fps > 1) 1000.0 / fps else 41.7
-        val lines = try {
-            val process = ProcessBuilder(
-                "logcat", "-d", "-v", "threadtime", "-T", logcatSince, "--pid=${Process.myPid()}", "*:W", "Choreographer:I",
-                // Nova's native player: its decisions (decoder, passthrough, audio route) at debug level when debug logging is on.
-                if (novaDebugOn || com.edde746.plezy.log.Log.minLevel == com.edde746.plezy.log.Log.Level.DEBUG) "avos_player:D" else "avos_player:W",
-                "libavos:I",
-            ).redirectErrorStream(true).start()
-            val read = process.inputStream.bufferedReader().readLines()
-            process.destroy()
-            read
-        } catch (e: Exception) {
-            return
-        }
+        ensureLogReader(novaDebugOn || com.edde746.plezy.log.Log.minLevel == com.edde746.plezy.log.Log.Level.DEBUG)
+        val lines = ArrayList<String>(logLines.size)
+        while (true) lines += logLines.poll() ?: break
         var errors = 0
         var newest = logcatSince
         for (line in lines) {
@@ -561,15 +622,28 @@ internal class Diagnostics(private val context: Context, private val describe: (
             }
             if ("avc:" in line) continue
             if ("avos_player" in line) {
+                val lineWall = try { logStamp.parse(stamp)?.time ?: 0L } catch (_: Exception) { 0L }
+                if (lineWall > 0) {
+                    val quiet = lineWall - novaLastLineWall
+                    if (novaLastLineWall > 0 && quiet > LOG_SILENCE_MS) {
+                        // The frames' lines in the silence were lost: the next frame gap is not counted.
+                        novaLogGap = true
+                        if (novaFrames > 0) novaSilentMs += quiet
+                    }
+                    novaLastLineWall = lineWall
+                }
                 novaFrameLine.find(line)?.let { m ->
                     val t = m.groupValues[1].toLong()
-                    val wall = try { logStamp.parse(stamp)?.time ?: 0L } catch (_: Exception) { 0L }
+                    val wall = lineWall
                     if (novaFrames == 0) novaFirstWall = wall
                     novaFrames++
                     novaLastWall = wall
                     val prev = novaPrevFrameMs
                     // A gap of more than 1.5 frames is frames not shown; a jump back or of over a second is a seek.
-                    if (prev >= 0 && t > prev && t - prev < 1000) {
+                    // Across a silence of the log the frames' lines were lost, not the frames.
+                    val lost = novaLogGap
+                    novaLogGap = false
+                    if (!lost && prev >= 0 && t > prev && t - prev < 1000) {
                         val missing = Math.round((t - prev) / frameMs) - 1
                         if ((t - prev) > frameMs * 1.5 && missing > 0) novaDrops += missing
                     }
@@ -613,6 +687,12 @@ internal class Diagnostics(private val context: Context, private val describe: (
 
     companion object {
         const val SAMPLE_MS = 5_000L
+
+        /** The most log lines kept between two samples (a sample late or skipped). */
+        private const val MAX_QUEUED_LOG_LINES = 20_000
+
+        /** A silence of Nova's log longer than this is lines lost (see [novaSilentMs]); it logs every ~20 ms as it plays. */
+        private const val LOG_SILENCE_MS = 250L
         private const val PROBE_MS = 500L
         private const val MAIN_BLOCKED_MS = 700L
         private const val MAX_LINES = 5_000

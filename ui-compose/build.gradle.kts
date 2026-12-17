@@ -24,7 +24,7 @@ kotlin {
     if (androidEnabled) {
         extensions.configure<KotlinMultiplatformAndroidLibraryTarget>("android") {
             namespace = "com.edde746.plezy.ui"
-            compileSdk = 37
+            compileSdk { version = release(37) { minorApiLevel = 2 } }
             minSdk = 25
             compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         }
@@ -43,6 +43,7 @@ kotlin {
             // Navigation 3: it draws the shared PlezyNavigator's back stack (a StateFlow the app owns), so screens
             // navigate through their stores' host interfaces and routes stay plain Kotlin values.
             api(libs.navigation3.ui)
+            // D-pad, remote and keyboard focus: kmp-kit's compose-focus 0.2.1, kept as source in src/*/kotlin/dev/edde746/focus.
             // Posters and backgrounds through the app's HttpClient (AppGraph.http).
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
@@ -63,6 +64,10 @@ kotlin {
         // Dispatchers.Main for tests, set once per test process: shared's (commonTest, testmain/), compiled here too.
         jvmTest.configure { kotlin.srcDir("../shared/src/commonTest/kotlin/com/edde746/plezy/testmain") }
     }
+}
+
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
 }
 
 // The desktop UI tests need AWT's toolkit (the player's hidden pointer is a custom cursor). On Windows, JDK 25 and 27 take

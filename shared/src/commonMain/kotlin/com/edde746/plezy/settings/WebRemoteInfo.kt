@@ -41,6 +41,12 @@ object WebRemoteInfo {
     val subtitleAutoSync = MutableStateFlow(false)
     val subtitleAutoSyncStatus = MutableStateFlow("")
 
+    /**
+     * Why auto-sync can't work with the subtitle on now ("Pick a subtitle first", or one inside the film's file: it reads
+     * external subtitle files only), null when it can; the switch is greyed out meanwhile. The Nova engine keeps it current.
+     */
+    val subtitleAutoSyncUnsupported = MutableStateFlow<String?>(null)
+
     /** [AppSettings.shelfCardScale] as the UI follows it live (the platform keeps it current); 100 is the layout's own size. */
     val shelfCardScale = MutableStateFlow(100)
 

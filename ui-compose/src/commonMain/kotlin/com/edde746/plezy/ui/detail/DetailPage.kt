@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Size
@@ -83,10 +84,10 @@ import com.edde746.plezy.ui.components.HubRow
 import com.edde746.plezy.ui.components.RowInset
 import com.edde746.plezy.ui.components.SectionTitle
 import com.edde746.plezy.ui.components.fadeStops
-import com.edde746.plezy.ui.focus.FocusMemory
+import dev.edde746.focus.FocusMemory
 import com.edde746.plezy.ui.focus.StayInViewSpec
 import com.edde746.plezy.ui.focus.focusReach
-import com.edde746.plezy.ui.focus.rememberFocus
+import dev.edde746.focus.rememberFocus
 import com.edde746.plezy.ui.navigation.NavigationBackdrop
 import com.edde746.plezy.ui.navigation.ScrollEdgeScrim
 import com.edde746.plezy.ui.navigation.extendStart
@@ -212,7 +213,7 @@ internal fun NarrowPage(state: MediaDetailUiState, hero: DetailHeroUi, focus: Fo
         if (state.episodes != null) {
             if (state.seasons.isNotEmpty()) {
                 item(key = "seasons") {
-                    SeasonChips(state, focus, intents.store::selectSeason, intents.openSeasonMenu, nameStart = dimens.screenPadding, Modifier.padding(top = dimens.sectionSpacing, bottom = 4.dp))
+                    SeasonChips(state, focus, intents.store::selectSeason, intents.openSeasonMenu, inset = dimens.screenPadding, Modifier.padding(top = dimens.sectionSpacing, bottom = 4.dp))
                 }
             } else {
                 item(key = "episodes.title") { SectionTitle(T.libraries.groupings.episodes, section.padding(top = dimens.sectionSpacing, bottom = dimens.shelfHeaderGap)) }
@@ -396,7 +397,7 @@ private fun EpisodesPane(state: MediaDetailUiState, focus: FocusMemory, intents:
     InitialDetailFocus(state, list, focus, firstRow = 0)
     Column(modifier) {
         if (state.seasons.isNotEmpty()) {
-            SeasonChips(state, focus, intents.store::selectSeason, intents.openSeasonMenu, nameStart = RowInset, Modifier.padding(bottom = 4.dp))
+            SeasonChips(state, focus, intents.store::selectSeason, intents.openSeasonMenu, inset = RowInset, Modifier.padding(bottom = 4.dp))
         } else {
             SectionTitle(T.libraries.groupings.episodes, Modifier.padding(horizontal = RowInset).padding(bottom = dimens.shelfHeaderGap))
         }
@@ -440,7 +441,8 @@ private fun Headline(
     val alignment = if (centred) Alignment.CenterHorizontally else Alignment.Start
     val scope = rememberCoroutineScope()
     val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    val play = focus.requester(PLAY_KEY)
+    // Play's own requester, which the overview's Up goes to.
+    val play = remember { FocusRequester() }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(HeadlineGap), horizontalAlignment = alignment) {
         TitleArt(hero, centred, titleBox, titleModifier.widthIn(max = textWidth))
         if (!state.actionsReady) return@Column
@@ -449,7 +451,7 @@ private fun Headline(
             RatingsRow(hero, centred)
         }
         val actionsModifier = Modifier.onFocusChanged { if (it.hasFocus && keyboard) scope.launch { scrollToTop() } }
-        if (centred) PhoneActions(state, focus, intents, actionsModifier) else DetailActions(state, focus, intents, actionsModifier)
+        if (centred) PhoneActions(state, focus, intents, actionsModifier) else DetailActions(state, focus, play, intents, actionsModifier)
         if (centred) state.actions.upNext?.let { UpNextCard(it) }
         if (centred && state.tracks != null) {
             TrackRows(state.tracks!!)
@@ -475,7 +477,7 @@ private fun Headline(
  * `detail.actions`.
  */
 @Composable
-private fun DetailActions(state: MediaDetailUiState, focus: FocusMemory, intents: DetailIntents, modifier: Modifier) {
+private fun DetailActions(state: MediaDetailUiState, focus: FocusMemory, play: FocusRequester, intents: DetailIntents, modifier: Modifier) {
     val offered = offeredActions(state, intents)
     val actions = state.actions
     ActionRow(
@@ -487,7 +489,7 @@ private fun DetailActions(state: MediaDetailUiState, focus: FocusMemory, intents
             if (actions.more) MoreButton(intents, actions.onRow(shown), Modifier.rememberFocus(focus, "more"))
         },
     ) {
-        PlaySplitButton(actions, intents.store, focus)
+        PlaySplitButton(actions, intents.store, focus, play)
         if (!castInTopBar) CastButton(Modifier.rememberFocus(focus, "cast"), overPicture = true)
     }
 }
@@ -504,7 +506,7 @@ private fun PhoneActions(state: MediaDetailUiState, focus: FocusMemory, intents:
     val height = LocalPlezyDimens.current.controlHeight
     Column(modifier.fillMaxWidth().layoutProbe("detail.actions", reportsFocus = false), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PlaySplitButton(actions, intents.store, focus, Modifier.weight(1f), fill = true)
+            PlaySplitButton(actions, intents.store, focus, modifier = Modifier.weight(1f), fill = true)
             if (actions.resume) {
                 PlezyIconButton(
                     PlezyIcons.Replay, T.mediaMenu.playFromBeginning, intents.store::playFromStart,

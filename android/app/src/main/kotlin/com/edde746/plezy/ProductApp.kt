@@ -72,6 +72,12 @@ internal class ProductApp(
                 com.edde746.plezy.playback.output.ModeSwitch.keepModeMs = (values[2] as Int) * 1_000L
             }
         }
+        // SlopFlix: the new-item check runs while any library notifies.
+        boot.graph.scope.launch {
+            boot.graph.data.deviceSettings.observe(com.edde746.plezy.settings.AppSettings.newItemAlerts).collect { raw ->
+                com.edde746.plezy.newitems.NewItemsWorker.schedule(appContext, com.edde746.plezy.presentation.libraries.NewItemAlerts.alerts(raw).isNotEmpty())
+            }
+        }
         // Diagnostic build: Nova's options, one value in the app's settings, its menus and the web remote's Engine tab.
         boot.graph.scope.launch {
             val options = com.edde746.plezy.settings.AppSettings.novaOptions

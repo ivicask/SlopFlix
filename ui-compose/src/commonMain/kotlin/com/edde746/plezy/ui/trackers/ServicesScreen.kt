@@ -71,10 +71,10 @@ import com.edde746.plezy.ui.components.QrCodeImage
 import com.edde746.plezy.ui.components.ScreenHeader
 import com.edde746.plezy.ui.components.TimedToast
 import com.edde746.plezy.ui.components.contentColumn
-import com.edde746.plezy.ui.focus.RestoreFocus
-import com.edde746.plezy.ui.focus.isFocusVisible
-import com.edde746.plezy.ui.focus.rememberFocus
-import com.edde746.plezy.ui.focus.rememberFocusMemory
+import dev.edde746.focus.RestoreFocus
+import dev.edde746.focus.isFocusVisible
+import dev.edde746.focus.rememberFocus
+import dev.edde746.focus.rememberFocusMemory
 import com.edde746.plezy.ui.icons.CatalogSourceLogo
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.navigation.statusBarOverlap
@@ -218,7 +218,10 @@ private fun ConnectOverlay(dialog: ConnectDialogUi, onOpen: () -> Unit, onCancel
     ModalOverlay(title = dialog.title, onDismiss = onCancel, initialFocus = open, maxWidth = 900.dp, dismissOnScrim = false) {
         BoxWithConstraints(Modifier.weight(1f, fill = false)) {
             val wide = maxWidth >= 640.dp
-            val qr = if (wide) (windowHeight * 0.45f).coerceIn(160.dp, 240.dp) else (maxWidth - 160.dp).coerceIn(140.dp, 200.dp)
+            // SlopFlix: stacked in a short panel (a TV's side panel), the QR code takes the height the text leaves, so it
+            // shows whole without scrolling (a cut-off code doesn't scan, and the remote's focus never scrolls to it).
+            val fits = if (maxHeight == Dp.Infinity) 200.dp else (maxHeight - 290.dp).coerceAtLeast(100.dp)
+            val qr = if (wide) (windowHeight * 0.45f).coerceIn(160.dp, 240.dp) else minOf((maxWidth - 160.dp).coerceIn(140.dp, 200.dp), fits)
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -279,7 +282,7 @@ private fun ConnectDetails(dialog: ConnectDialogUi, copy: (text: String, done: S
             val style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Monospace, letterSpacing = 6.sp)
             Text(
                 dialog.userCode,
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 style = style,
                 maxLines = 1,
                 autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = style.fontSize, stepSize = 1.sp),

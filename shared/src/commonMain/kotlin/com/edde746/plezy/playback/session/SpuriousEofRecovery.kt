@@ -119,21 +119,28 @@ class SpuriousEofRecovery(
             Log.i(TAG) { "end at ${eof.positionMillis} ms short of the duration with no transport fault on a sized ${eof.fileFormat} file: its own end" }
             return false
         }
-        resumeMillis = eof.positionMillis
-        if (eof.serverStopped) {
-            Log.i(TAG) { "end at ${eof.positionMillis} ms after the server stopped the session: parked" }
-            park(autoRetry = false)
-            return true
-        }
-        Log.w(TAG) { "the stream died at ${eof.positionMillis} ms (transport fault ${eof.transportFault}, transcoding ${eof.transcoding}): recovery ${attempts + 1}/$MAX_ATTEMPTS" }
-        if (attempts >= MAX_ATTEMPTS) {
-            park()
-            return true
-        }
-        attempts++
-        baselineMillis = eof.positionMillis
-        scope.launch { if (reload(eof.positionMillis / 1000.0) == ReloadOutcome.FAILED) park() }
+        Log.w(TAG) { "the stream died at ${eof.positionMillis} ms (transport fault ${eof.transportFault}, transcoding ${eof.transcoding})" }
+        onStreamDied(eof.positionMillis, eof.serverStopped)
         return true
+    }
+
+    /**
+     * The stream died at [positionMillis] (an end short of the duration, or a transcode whose server session is gone):
+     * it reloads there, or parks when the budget is spent or the server stopped the session ([serverStopped]). Nothing
+     * while parked.
+     */
+    fun onStreamDied(positionMillis: Long, serverStopped: Boolean) {
+        if (parked) return
+        resumeMillis = positionMillis
+        if (serverStopped) {
+            Log.i(TAG) { "the stream died at $positionMillis ms after the server stopped the session: parked" }
+            return park(autoRetry = false)
+        }
+        Log.w(TAG) { "recovery ${attempts + 1}/$MAX_ATTEMPTS at $positionMillis ms" }
+        if (attempts >= MAX_ATTEMPTS) return park()
+        attempts++
+        baselineMillis = positionMillis
+        scope.launch { if (reload(positionMillis / 1000.0) == ReloadOutcome.FAILED) park() }
     }
 
     /** Rebuilds the parked stream at [resumeAtSeconds]: the viewer's play or seek, or the server back online. */

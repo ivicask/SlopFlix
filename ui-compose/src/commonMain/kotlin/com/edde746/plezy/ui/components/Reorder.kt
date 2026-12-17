@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -144,10 +146,13 @@ internal fun Modifier.reorderDrag(state: ReorderState, key: String, index: Int, 
 internal fun Modifier.reorderHandle(state: ReorderState, key: String, index: Int, count: Int, onMove: (key: String, toIndex: Int) -> Unit): Modifier =
     pointerHoverIcon(PointerIcon.Hand)
         // After the drag below has seen each change (the main pass reaches the handle's inner modifier first), so the
-        // row's click, an ancestor, finds the press and its release taken.
+        // row's click, an ancestor, finds the press and its release taken. SlopFlix: the press and the release only.
+        // The drag waits for the touch slop watching each move in the final pass and gives up on one already taken, so
+        // taking the moves here cancelled every drag a finger makes (it moves a pixel or two at a time); the drag takes
+        // the moves itself once it starts.
         .pointerInput(Unit) {
             awaitPointerEventScope {
-                while (true) awaitPointerEvent().changes.forEach { if (it.pressed || it.previousPressed) it.consume() }
+                while (true) awaitPointerEvent().changes.forEach { if (it.changedToDownIgnoreConsumed() || it.changedToUpIgnoreConsumed()) it.consume() }
             }
         }
         .reorderDrag(state, key, index, count, onMove)

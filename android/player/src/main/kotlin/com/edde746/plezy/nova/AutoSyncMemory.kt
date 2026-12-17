@@ -41,6 +41,26 @@ internal object AutoSyncMemory {
         edit.apply()
     }
 
+    /**
+     * Moves what [from] holds (a memory kept under an older key) into [to]: its delays where [to] has none within 45 s,
+     * and on when either was on. [from] is then gone, so it is moved once.
+     */
+    @Synchronized
+    fun adopt(context: Context, from: String, to: String): Boolean {
+        if (from == to) return false
+        val old = read(context, from) ?: return false
+        val kept = points(context, to)
+        val moved = points(context, from).filter { o -> kept.none { kotlin.math.abs(it.at - o.at) <= 45.0 } }
+        val on = old.optBoolean("on") || isOn(context, to)
+        prefs(context).edit().remove(from).apply()
+        setPoints(context, to, kept + moved)
+        write(context, to, read(context, to)!!.put("on", on))
+        return true
+    }
+
+    /** The viewer turned it off for this film and subtitle (not just never turned on). */
+    fun isOff(context: Context, key: String): Boolean = read(context, key)?.let { it.has("on") && !it.optBoolean("on") } == true
+
     fun isOn(context: Context, key: String): Boolean = read(context, key)?.optBoolean("on") == true
 
     @Synchronized

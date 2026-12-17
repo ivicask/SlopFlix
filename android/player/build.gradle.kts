@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.edde746.plezy.player"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         consumerProguardFiles("consumer-rules.pro")

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,8 +50,8 @@ import com.edde746.plezy.ui.components.PlezyIconButton
 import com.edde746.plezy.ui.components.TimedToast
 import com.edde746.plezy.ui.components.rowCardWidth
 import com.edde746.plezy.presentation.layout.CardShape
-import com.edde746.plezy.ui.focus.RestoreFocus
-import com.edde746.plezy.ui.focus.rememberFocusMemory
+import dev.edde746.focus.RestoreFocus
+import dev.edde746.focus.rememberFocusMemory
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.probe.layoutProbe
 import com.edde746.plezy.ui.image.LocalArtworkDisplay
@@ -155,6 +156,7 @@ internal fun DetailContent(state: MediaDetailUiState, intents: DetailIntents, mo
 }
 
 /** What the detail's pages ask of the app: the store's actions, the menus and navigation. */
+@Stable
 internal class DetailIntents(
     val store: MediaDetailStore,
     val watchlist: DetailWatchlistStore?,

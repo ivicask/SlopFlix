@@ -3,6 +3,7 @@ package com.edde746.plezy.ui.image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import coil3.size.Dimension
 import com.edde746.plezy.image.Artwork
 import com.edde746.plezy.image.ArtworkDisplay
 import com.edde746.plezy.image.ImageMemoryBudget
+import com.edde746.plezy.ui.probe.LocalPerfProbe
 import com.edde746.plezy.ui.probe.perfImage
 import io.ktor.client.HttpClient
 import coil3.request.Disposable
@@ -143,7 +145,8 @@ fun RemoteImage(
     // The loaded image is opaque: nothing under it shows.
     var opaque by remember(shown) { mutableStateOf(false) }
     val under = if (blank.isSpecified) Modifier.drawBehind { if (!loaded || blankUnderAlpha && !opaque) drawRect(blank) } else Modifier
-    Box(modifier.perfImage { loaded }.then(under)) {
+    val probe = if (LocalPerfProbe.current != null) Modifier.perfImage { loaded } else Modifier
+    Box(modifier.then(probe).then(under)) {
         when {
             error != null && gone -> error()
             fallback != null && !loaded -> fallback()
@@ -197,6 +200,7 @@ fun RemoteImage(
 }
 
 /** [artwork] for bounds Coil measures in pixels at [density] pixels per dp, on [display] ([SizedArtworkMapper]). */
+@Immutable
 internal data class SizedArtwork(val artwork: Artwork, val display: ArtworkDisplay, val density: Float)
 
 /**

@@ -25,9 +25,9 @@ import kotlin.math.pow
  */
 object ControlsScrim {
     /** Each edge's curve: black alpha by the fraction of the edge's reach in from it, eased out to clear. */
-    private val EASE = listOf(0f to 0.72f, 0.25f to 0.62f, 0.47f to 0.42f, 0.72f to 0.18f, 0.89f to 0.05f, 1f to 0f)
+    private val EASE = listOf(0f to 0.94f, 0.25f to 0.85f, 0.47f to 0.63f, 0.72f to 0.32f, 0.89f to 0.10f, 1f to 0f)
     /** How far in from each edge the scrim reaches at least, as a fraction of the player's height. */
-    private const val REACH = 0.2f
+    private const val REACH = 0.33f
     /** Where the far side of the title lines sits in their edge's reach (57.5 % black there). */
     private const val TEXT_DEPTH = 0.3f
     private const val HDR_POWER = 6

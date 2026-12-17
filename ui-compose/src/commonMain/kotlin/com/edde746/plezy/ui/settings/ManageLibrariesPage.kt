@@ -24,6 +24,7 @@ import com.edde746.plezy.model.MediaLibrary
 import com.edde746.plezy.presentation.libraries.LibrariesLoad
 import com.edde746.plezy.presentation.libraries.LibrariesUiState
 import com.edde746.plezy.presentation.libraries.LibraryAdminAction
+import com.edde746.plezy.presentation.libraries.NewItemAlert
 import com.edde746.plezy.strings.T
 import com.edde746.plezy.strings.isolate
 import com.edde746.plezy.ui.adaptive.LocalWindowLayout
@@ -41,10 +42,10 @@ import com.edde746.plezy.ui.components.ReorderState
 import com.edde746.plezy.ui.components.rememberReorderState
 import com.edde746.plezy.ui.components.reorderHandle
 import com.edde746.plezy.ui.components.reorderItem
-import com.edde746.plezy.ui.focus.FocusMemory
-import com.edde746.plezy.ui.focus.RestoreFocus
-import com.edde746.plezy.ui.focus.rememberFocus
-import com.edde746.plezy.ui.focus.rememberFocusMemory
+import dev.edde746.focus.FocusMemory
+import dev.edde746.focus.RestoreFocus
+import dev.edde746.focus.rememberFocus
+import dev.edde746.focus.rememberFocusMemory
 import com.edde746.plezy.ui.icons.PlezyIcons
 import com.edde746.plezy.ui.probe.layoutProbe
 
@@ -53,10 +54,14 @@ import com.edde746.plezy.ui.probe.layoutProbe
 internal fun ManageLibrariesPage(app: AppSession) {
     val store = remember { app.libraries() } ?: return
     val state by store.state.collectAsState()
+    // SlopFlix: new-item notifications, on phones and tablets (a TV shows no notifications).
+    val alerts by app.newItemAlerts.collectAsState(emptyMap())
+    val notifies = LocalWindowLayout.current.formFactor != FormFactor.TV
     val toasts = remember { SettingsToasts() }
     val list = rememberLazyListState()
     SettingsPageFrame(T.libraries.manageLibraries, app, hub = false, toasts, scrolled = { list.canScrollBackward }) {
-        ManageLibrariesPane(state, store::adminActions, store::runAdminAction, store::moveLibrary, store::setHidden, store::refresh, list)
+        ManageLibrariesPane(state, store::adminActions, store::runAdminAction, store::moveLibrary, store::setHidden, store::refresh, list,
+            alerts = alerts.takeIf { notifies }, onAlert = app::setNewItemAlert)
     }
 }
 
@@ -82,6 +87,8 @@ internal fun ManageLibrariesPane(
     onHidden: (globalKey: String, hide: Boolean) -> Unit,
     onRetry: () -> Unit,
     list: LazyListState = rememberLazyListState(),
+    alerts: Map<String, NewItemAlert>? = null,
+    onAlert: (MediaLibrary, NewItemAlert) -> Unit = { _, _ -> },
 ) {
     val libraries = state.libraries
     val memory = rememberFocusMemory()
@@ -118,6 +125,8 @@ internal fun ManageLibrariesPane(
                         onMove = onMove,
                         onHidden = onHidden,
                         onAsk = { action -> asking = library to action },
+                        alert = alerts?.let { it[library.globalKey] ?: NewItemAlert.OFF },
+                        onAlert = { onAlert(library, it) },
                     )
                 }
             },
@@ -155,6 +164,8 @@ private fun LibraryRow(
     onMove: (String, Int) -> Unit,
     onHidden: (String, Boolean) -> Unit,
     onAsk: (LibraryAdminAction) -> Unit,
+    alert: NewItemAlert? = null,
+    onAlert: (NewItemAlert) -> Unit = {},
 ) {
     val probe = "settings.libraries.row.$index"
     val key = library.globalKey
@@ -166,7 +177,19 @@ private fun LibraryRow(
         moveDownName = T.libraries.moveDownNamed(name),
         canMoveUp = index > 0,
         canMoveDown = index < count - 1,
-        more = admin.map { action ->
+        more = listOfNotNull(
+            alert?.let { current ->
+                ItemMenuEntry(
+                    "New item notifications",
+                    "notify",
+                    icon = PlezyIcons.Notifications,
+                    detail = current.label,
+                    children = NewItemAlert.entries.map { choice ->
+                        ItemMenuEntry(choice.label, "notify.${choice.id}", selected = choice == current) { onAlert(choice) }
+                    },
+                )
+            },
+        ) + admin.map { action ->
             ItemMenuEntry(action.label, action.name.lowercase(), destructive = action.destructive, icon = adminIcon(action)) { onAsk(action) }
         },
     )

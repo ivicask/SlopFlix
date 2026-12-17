@@ -126,6 +126,10 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
     }
 
     companion object {
+        /** Why auto-sync can't run ([com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSyncUnsupported]). */
+        private const val AUTO_SYNC_NO_SUBTITLE = "Pick a subtitle first"
+        private const val AUTO_SYNC_EMBEDDED = "Not for subtitles inside the file: pick an external one (SRT, ASS, VTT)"
+
         /** Nova's subtitle override mode 1, "Force Custom" (sub_style.h): styled subtitles take the user's style. */
         private const val OVERRIDE_FORCE = 1
 
@@ -491,6 +495,12 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         val want = switch.value
         val path = subtitlePaths[subtitleTrackIndex]
         val url = openedUrl
+        com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSyncUnsupported.value = when {
+            !prepared -> null
+            subtitleTrackIndex < 0 -> AUTO_SYNC_NO_SUBTITLE
+            path == null -> AUTO_SYNC_EMBEDDED
+            else -> null
+        }
         // The switch is per film: another film starts with it off (the same one reopened, as after a dropped
         // connection, keeps it).
         val film = url?.let { AutoSyncMemory.pathOf(request?.url ?: it) }
@@ -508,12 +518,25 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         val memKey = if (film != null && path != null) subtitleId(path)?.let { AutoSyncMemory.key(film, it) } else null
         if (memKey != null && restoredFor != memKey) {
             restoredFor = memKey
+            // Memories kept before were keyed by the file's bytes, which change with its format (srt or vtt).
+            val byBytes = subtitleBytesId(path!!)?.let { AutoSyncMemory.key(film!!, it) }
+            if (byBytes != null && AutoSyncMemory.adopt(context, byBytes, memKey)) {
+                Log.i("AutoSync", "Memory kept by the file's bytes (${byBytes.take(8)}) now kept by its line times")
+            }
             val remembered = AutoSyncMemory.isOn(context, memKey)
             Log.i("AutoSync", "Memory for this film and subtitle (${memKey.take(8)}): ${if (remembered) "on" else "off or none"}, " +
                 "${AutoSyncMemory.points(context, memKey).size} delays; switch ${if (want) "on" else "off"}")
             if (!want && remembered) {
                 Log.i("AutoSync", "On again: it was on for this film and subtitle")
                 switch.value = true
+                return
+            }
+            // Switched to a subtitle the viewer turned it off for: off again. Stopped first, so the one that ran isn't
+            // taken as turned off by the viewer.
+            if (want && AutoSyncMemory.isOff(context, memKey)) {
+                Log.i("AutoSync", "Off again: it was turned off for this film and subtitle")
+                stopAutoSync()
+                switch.value = false
                 return
             }
         }
@@ -529,7 +552,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         if (key == null || url == null) return
         if (path == null) {
             com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSyncStatus.value =
-                if (subtitleTrackIndex < 0) "Pick a subtitle first" else "Works with external subtitle files (SRT, ASS, VTT) only for now"
+                if (subtitleTrackIndex < 0) AUTO_SYNC_NO_SUBTITLE else AUTO_SYNC_EMBEDDED
             Log.i("AutoSync", "Not started: subtitle track ${subtitleTrackIndex + 1} is ${if (subtitleTrackIndex < 0) "none" else "inside the file"}")
             return
         }
@@ -550,9 +573,30 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
     }
 
     private val subtitleIds = HashMap<String, String>()
+    private val subtitleTimeIds = HashMap<String, String>()
+    private val cueTime = Regex("""(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{3})\s*-->""")
 
-    /** A subtitle file's identity for [AutoSyncMemory]: a hash of what it holds, the same whatever name it was fetched under. */
+    /**
+     * A subtitle file's identity for [AutoSyncMemory]: a hash of its lines' start times (to 0.1 s), the same whatever
+     * name it was fetched under and in whichever format the server sent it (srt, vtt). The bytes' hash where no time is
+     * found.
+     */
     private fun subtitleId(path: String): String? {
+        subtitleTimeIds[path]?.let { return it.ifEmpty { null } }
+        val id = runCatching {
+            val starts = cueTime.findAll(File(path).readText(Charsets.ISO_8859_1)).map { m ->
+                val (h, mi, s, ms) = m.destructured
+                ((h.ifEmpty { "0" }.toLong() * 3600 + mi.toLong() * 60 + s.toLong()) * 1000 + ms.toLong()) / 100
+            }.joinToString(",")
+            if (starts.isEmpty()) null
+            else "cues:" + java.security.MessageDigest.getInstance("SHA-1").digest(starts.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.getOrNull() ?: subtitleBytesId(path)
+        subtitleTimeIds[path] = id.orEmpty()
+        return id
+    }
+
+    /** The identity memories were kept under before: a hash of the file's bytes. */
+    private fun subtitleBytesId(path: String): String? {
         // A file that can't be read is not tried again at every poll ("" stands for it).
         subtitleIds[path]?.let { return it.ifEmpty { null } }
         val id = runCatching {
@@ -624,6 +668,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         deathPending = false
         handler.removeCallbacks(deathReport)
         stopAutoSync()
+        com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSyncUnsupported.value = null
         subtitlePaths.clear()
         subtitleIds.clear()
         handler.removeCallbacks(poller)

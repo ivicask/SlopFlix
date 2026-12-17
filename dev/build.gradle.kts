@@ -30,7 +30,7 @@ kotlin {
     if (androidEnabled) {
         extensions.configure<KotlinMultiplatformAndroidLibraryTarget>("android") {
             namespace = "com.edde746.plezy.dev"
-            compileSdk = 37
+            compileSdk { version = release(37) { minorApiLevel = 2 } }
             minSdk = 25
             compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         }

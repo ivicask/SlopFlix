@@ -73,10 +73,10 @@ import com.edde746.plezy.ui.components.ActionRow
 import com.edde746.plezy.ui.components.CyclingBackdrop
 import com.edde746.plezy.ui.components.SectionTitle
 import com.edde746.plezy.ui.components.menuGestures
-import com.edde746.plezy.ui.focus.FocusMemory
+import dev.edde746.focus.FocusMemory
 import com.edde746.plezy.ui.focus.focusReach
-import com.edde746.plezy.ui.focus.focusRing
-import com.edde746.plezy.ui.focus.rememberFocus
+import dev.edde746.focus.focusRing
+import dev.edde746.focus.rememberFocus
 import com.edde746.plezy.ui.focus.tvRow
 import com.edde746.plezy.ui.navigation.NavigationBackdrop
 import com.edde746.plezy.ui.navigation.clipToNavigation
@@ -232,9 +232,9 @@ internal fun TvDetailPage(state: MediaDetailUiState, hero: DetailHeroUi, focus: 
                                 focus,
                                 store::selectSeason,
                                 intents.openSeasonMenu,
-                                nameStart = side,
+                                inset = side,
                                 modifier = Modifier.padding(top = dimens.sectionSpacing).stopAt(EPISODES_STOP).heroBack(intents),
-                                up = { focus.requester(PLAY_KEY).requestFocus() },
+                                up = { focus.focus(PLAY_KEY) },
                             )
                         }
                     }
@@ -321,7 +321,7 @@ private val TextColumnWidth = 720.dp
 private val TrackLineWidth = 1100.dp
 
 /** The logo's largest size. */
-private val LogoBox = DpSize(480.dp, 140.dp)
+private val LogoBox = DpSize(360.dp, 105.dp)
 
 /**
  * The action row across the page ([ActionRow]): Play (with its label), the versions, then every offered round button
@@ -380,8 +380,8 @@ private fun TvEpisodes(state: MediaDetailUiState, focus: FocusMemory, intents: D
             contentPadding = PaddingValues(horizontal = side, vertical = LocalPlezyDimens.current.focusReach),
             horizontalArrangement = Arrangement.spacedBy(EpisodeGap),
         ) {
-            itemsIndexed(rows, key = { _, it -> it.id }) { index, episode ->
-                TvEpisodeCard(episode, index, focus, intents) {
+            itemsIndexed(rows, key = { _, it -> it.id }) { _, episode ->
+                TvEpisodeCard(episode, focus, intents) {
                     shownId = episode.id
                     intents.store.focusEpisode(episode.id)
                 }
@@ -414,7 +414,7 @@ private fun TvEpisodeDetails(episode: EpisodeRowUi, modifier: Modifier) {
  * too. One semantics node named by its numbered title. Harness name `detail.episode.<id>`.
  */
 @Composable
-private fun TvEpisodeCard(episode: EpisodeRowUi, index: Int, focus: FocusMemory, intents: DetailIntents, onFocused: () -> Unit) {
+private fun TvEpisodeCard(episode: EpisodeRowUi, focus: FocusMemory, intents: DetailIntents, onFocused: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     val openMenu = { intents.openEpisodeMenu(episode.id) }
@@ -435,12 +435,14 @@ private fun TvEpisodeCard(episode: EpisodeRowUi, index: Int, focus: FocusMemory,
             watched = episode.watched,
             progress = episode.progress?.toFloat(),
         )
-        Text(
-            "${index + 1}",
-            Modifier.align(Alignment.BottomStart).padding(8.dp).alpha(if (focused) 1f else 0.7f),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = Color.White,
-        )
+        episode.number?.let {
+            Text(
+                "$it",
+                Modifier.align(Alignment.BottomStart).padding(8.dp).alpha(if (focused) 1f else 0.7f),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+            )
+        }
     }
 }
 
