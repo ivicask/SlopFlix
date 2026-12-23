@@ -26,19 +26,41 @@ internal object AutoSyncMemory {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun read(context: Context, key: String): JSONObject? = prefs(context).getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+    /**
+     * Delays learned while a film plays, kept in memory until [flush] (the player closing): every fit rewrote the whole
+     * prefs file (all films) to flash, every 30-90 s.
+     */
+    private val pending = HashMap<String, JSONObject>()
+
+    private fun read(context: Context, key: String): JSONObject? =
+        synchronized(this) { pending[key]?.let { JSONObject(it.toString()) } }
+            ?: prefs(context).getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
 
     @Synchronized
     private fun write(context: Context, key: String, entry: JSONObject) {
-        val p = prefs(context)
+        pending.remove(key)
         entry.put("t", System.currentTimeMillis())
-        val edit = p.edit().putString(key, entry.toString())
-        val all = p.all
+        store(context, mapOf(key to entry))
+    }
+
+    private fun store(context: Context, entries: Map<String, JSONObject>) {
+        val p = prefs(context)
+        val edit = p.edit()
+        entries.forEach { (k, v) -> edit.putString(k, v.toString()) }
+        val all = p.all.keys + entries.keys
         if (all.size > KEEP) {
-            all.entries.sortedBy { e -> (e.value as? String)?.let { runCatching { JSONObject(it).optLong("t") }.getOrNull() } ?: 0L }
-                .take(all.size - KEEP).forEach { edit.remove(it.key) }
+            val times = all.associateWith { k -> entries[k]?.optLong("t") ?: (p.getString(k, null)?.let { runCatching { JSONObject(it).optLong("t") }.getOrNull() } ?: 0L) }
+            times.entries.sortedBy { it.value }.take(all.size - KEEP).forEach { edit.remove(it.key) }
         }
         edit.apply()
+    }
+
+    /** Writes the delays learned since the last flush: once, as the player closes. */
+    @Synchronized
+    fun flush(context: Context) {
+        if (pending.isEmpty()) return
+        store(context, HashMap(pending))
+        pending.clear()
     }
 
     /**
@@ -52,6 +74,7 @@ internal object AutoSyncMemory {
         val kept = points(context, to)
         val moved = points(context, from).filter { o -> kept.none { kotlin.math.abs(it.at - o.at) <= 45.0 } }
         val on = old.optBoolean("on") || isOn(context, to)
+        pending.remove(from)
         prefs(context).edit().remove(from).apply()
         setPoints(context, to, kept + moved)
         write(context, to, read(context, to)!!.put("on", on))
@@ -84,6 +107,6 @@ internal object AutoSyncMemory {
     fun setPoints(context: Context, key: String, points: List<Point>) {
         val a = JSONArray()
         points.sortedBy { it.at }.takeLast(MAX_POINTS).forEach { a.put(JSONArray().put(it.at).put(it.ms).put(if (it.sure) 1 else 0)) }
-        write(context, key, (read(context, key) ?: JSONObject().put("on", true)).put("p", a))
+        pending[key] = (read(context, key) ?: JSONObject().put("on", true)).put("p", a).put("t", System.currentTimeMillis())
     }
 }

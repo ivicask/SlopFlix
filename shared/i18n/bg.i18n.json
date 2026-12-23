@@ -1843,6 +1843,7 @@
   },
   "watchTogether": {
     "title": "Гледане заедно",
+    "roomWithCode": "Стая ${code}",
     "description": "Гледайте съдържание синхронизирано с приятели и семейство",
     "createRoom": "Създай стая",
     "creatingRoom": "Създаване на стая…",

@@ -5,6 +5,7 @@ import com.edde746.plezy.backend.DownloadArtworkSpec
 import com.edde746.plezy.backend.DownloadResolution
 import com.edde746.plezy.backend.DownloadScrubPreview
 import com.edde746.plezy.backend.DownloadTranscoding
+import com.edde746.plezy.backend.ExternalIdLookup
 import com.edde746.plezy.backend.ExternalPlaybackTarget
 import com.edde746.plezy.backend.HealthStatus
 import com.edde746.plezy.backend.HubFetchDiagnostics
@@ -101,7 +102,6 @@ class JellyfinClient(
     private val search = JellyfinSearch(
         core,
         libraries,
-        browse::fetchItem,
         browse::fetchChildren,
         browse::stampLibrary,
     )
@@ -112,12 +112,18 @@ class JellyfinClient(
         cachedItem = { id -> cache.getMetadata(core.cacheServerId, id) },
         warmImage = warmImage,
     )
+    private val externalIds = ExternalIdLookup(scope, browse::cachedExternalIds, { core.offlineMode }) { itemIds ->
+        core.onRequests { search.fetchExternalIds(itemIds) }
+    }
     private val watchState = JellyfinWatchState(core)
     private val playlists = JellyfinPlaylists(core, browse::fetchItem)
     private val collections = JellyfinCollections(core)
     private val music = JellyfinMusic(core)
     private val accountPreferences = JellyfinAccountPreferences(core)
-    private val metadataEdit = JellyfinMetadataEdit(core) { id -> cache.deleteForItem(core.cacheServerId, id) }
+    private val metadataEdit = JellyfinMetadataEdit(core) { id ->
+        externalIds.forget(id)
+        cache.deleteForItem(core.cacheServerId, id)
+    }
 
     init {
         core.loadRewatchingInNextUp = accountPreferences::loadRewatchingInNextUp
@@ -153,9 +159,15 @@ class JellyfinClient(
      */
     override val marksWatchedOnPlaybackStopped: Boolean = true
 
-    override fun close() = core.transport.close()
+    override fun close() {
+        externalIds.close()
+        core.transport.close()
+    }
 
-    override suspend fun closeGracefully(drainTimeout: Duration) = core.transport.closeGracefully(drainTimeout)
+    override suspend fun closeGracefully(drainTimeout: Duration) {
+        externalIds.close()
+        core.transport.closeGracefully(drainTimeout)
+    }
 
     /**
      * The base URL is read at each connect, so a failover lands on the next reconnect. Emby registers session
@@ -248,7 +260,8 @@ class JellyfinClient(
     override suspend fun fetchRelatedHubs(id: String, count: Int): List<MediaHub> = core.onRequests { browse.fetchRelatedHubs(id, count) }
     override suspend fun fetchPersonMediaPage(personId: String, start: Int?, size: Int?): LibraryPage<MediaItem> = core.onRequests { browse.fetchPersonMediaPage(personId, start, size) }
     override suspend fun fetchPersonDetails(personId: String): MediaPersonDetails = core.onRequests { browse.fetchPersonDetails(personId) }
-    override suspend fun fetchExternalIds(itemId: String): ExternalIds = core.onRequests { search.fetchExternalIds(itemId) }
+    override suspend fun fetchExternalIds(itemId: String): ExternalIds = core.onRequests { externalIds.get(itemId) }
+    override suspend fun fetchExternalIds(itemIds: Collection<String>): Map<String, ExternalIds> = core.onRequests { externalIds.getAll(itemIds) }
     override suspend fun findByExternalIds(ids: ExternalIds, kind: MediaKind, titles: List<String>, year: Int?, plexGuid: String?, season: ExternalSeasonRef?): List<MediaItem>? =
         core.onRequests { search.findByExternalIds(ids, kind, titles, year, plexGuid, season) }
     override fun thumbnailUrl(path: String?, width: Int?, height: Int?, cover: Boolean): String = playback.thumbnailUrl(path, width, height, cover)

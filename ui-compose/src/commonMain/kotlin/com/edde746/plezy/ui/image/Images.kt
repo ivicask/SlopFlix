@@ -76,6 +76,8 @@ private val firstImageAt = kotlin.time.TimeSource.Monotonic.markNow()
 /** How long after [firstImageAt] servers may still be connecting, and how long a card without artwork waits to say so then. */
 private val StartSettle = kotlin.time.Duration.parse("8s")
 private val StartIconDelay = kotlin.time.Duration.parse("1.5s")
+/** Frees a discarded intermediate bitmap's native pixels now (Skia); a no-op where the platform's GC owns them. */
+internal expect fun Bitmap.closeNative()
 
 /** An image from [url] as it is: [RemoteImage] of [Artwork.fixed]. */
 @Composable

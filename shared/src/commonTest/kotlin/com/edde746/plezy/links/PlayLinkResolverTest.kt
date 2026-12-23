@@ -130,6 +130,18 @@ class PlayLinkResolverTest {
     }
 
     @Test
+    fun aDetailsLinkNamesTheTitleItselfAndPicksNoEpisode() = runTest {
+        val client = Client("s1").apply {
+            itemsById["show"] = item("show", MediaKind.SHOW, "s1")
+            itemsById["t1"] = item("t1", MediaKind.TRACK, "s1")
+            onDeck["show"] = item("s2e1", MediaKind.EPISODE, "s1", season = 2, episode = 1)
+        }
+        servers.add(client)
+        assertPlays("show", servers.resolver().locate(PlayTarget.Item(ServerId("s1"), "show")))
+        assertFails(PlayLinkFailure.UNSUPPORTED_ITEM, servers.resolver().locate(PlayTarget.Item(ServerId("s1"), "t1")))
+    }
+
+    @Test
     fun refusesWhatALinkCannotPlay() = runTest {
         servers.add(Client("s1").apply { itemsById["t1"] = item("t1", MediaKind.TRACK, "s1") })
         assertFails(PlayLinkFailure.UNSUPPORTED_ITEM, servers.resolver().resolve(itemLink("s1", "t1")))

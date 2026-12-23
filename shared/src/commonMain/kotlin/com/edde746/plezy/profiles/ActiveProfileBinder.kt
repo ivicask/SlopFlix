@@ -62,7 +62,8 @@ typealias ProfilePinPrompt = suspend (profile: Profile, incorrectPin: Boolean) -
  * session's first) may ask for a PIN. A kept token plex.tv refuses (401/403) or that lists no server is dropped and
  * minted again; a fresh token refused marks the account for a new sign-in. Every server list plex.tv answers is stored
  * on the account, unless the account changed meanwhile. At cold start the servers whose kept token is the profile's
- * own connect at once, and plex.tv's answer is applied when it lands.
+ * own connect at once, and plex.tv's answer is applied when it lands. A kept token a stored server just accepted is
+ * not stale: when plex.tv lists no server for it, the token and the stored servers stay.
  *
  * Confined to [scope]'s thread, like the manager.
  */
@@ -269,10 +270,17 @@ class ActiveProfileBinder(
                 visible += result.visible
                 expected += result.expected
             }
+            val mediaBrowserIds = joinRows.mapNotNull { connectionsById[it.connectionId]?.mediaBrowser()?.id }.toSet()
+            if (!userInitiated && lastBoundProfileId == profile.id) {
+                val kept = serversStillBound(profile.id, expected, mediaBrowserIds) - visible
+                if (kept.isNotEmpty()) {
+                    Log.i(TAG) { "Keeping ${kept.size} bound servers of ${profile.displayName} visible across a passive rebind" }
+                    visible += kept
+                }
+            }
 
             // Read before the sweep: removing a server forgets its refusal.
             val refused = manager.refusedServerIds
-            val mediaBrowserIds = joinRows.mapNotNull { connectionsById[it.connectionId]?.mediaBrowser()?.id }.toSet()
             for (serverId in manager.registeredServerIds) {
                 val belongs = serverId in visible || serverId in expected
                 if (belongs && !manager.isRegisteredForOtherProfile(serverId, profile.id, mediaBrowserIds)) continue
@@ -303,6 +311,14 @@ class ActiveProfileBinder(
             Log.i(TAG) { "Bind of $attemptedProfileId settled: success=$success" }
         }
         return success
+    }
+
+    private fun serversStillBound(profileId: String, expected: Set<ServerId>, mediaBrowserIds: Set<String>): Set<ServerId> {
+        val registered = manager.registeredServerIds.toSet()
+        val refused = manager.refusedServerIds
+        return manager.visibleServerIds.orEmpty().filterTo(HashSet()) {
+            it in expected && it in registered && it !in refused && manager.isServerOnline(it) && !manager.isRegisteredForOtherProfile(it, profileId, mediaBrowserIds)
+        }
     }
 
     /**
@@ -528,6 +544,11 @@ class ActiveProfileBinder(
                     return result.copy(discovered = mapOf(account.id to result.expected))
                 }
                 FetchStatus.EMPTY -> {
+                    if (optimistic != null && optimistic.visible.isNotEmpty()) {
+                        Log.w(TAG) { "plex.tv listed no server of $profileLabel: keeping the stored ones" }
+                        markUsed?.invoke()
+                        return optimistic
+                    }
                     if (usingCachedToken) {
                         Log.w(TAG) { "The kept token of $profileLabel lists no server: minting a new one" }
                         invalidateCachedToken()

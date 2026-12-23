@@ -274,7 +274,10 @@ internal fun <T> Tx.writeSetting(setting: DeviceSetting<T>, value: T) {
     if (next == null) {
         q.deviceSettingQueries.delete(setting.key)
     } else {
-        q.deviceSettingQueries.upsert(Device_setting(setting.key, settingsJson.encodeToString(setting.serializer, next)))
+        val json = settingsJson.encodeToString(setting.serializer, next)
+        // SlopFlix: the stored value again isn't written (a database commit to flash each time).
+        if (q.deviceSettingQueries.selectByKey(setting.key).executeAsOneOrNull() == json) return
+        q.deviceSettingQueries.upsert(Device_setting(setting.key, json))
     }
 }
 

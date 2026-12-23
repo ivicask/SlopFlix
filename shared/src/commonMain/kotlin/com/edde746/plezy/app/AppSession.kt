@@ -16,6 +16,7 @@ import com.edde746.plezy.catalog.seerr.SeerrCatalogSource
 import com.edde746.plezy.catalog.simkl.SimklCatalogSource
 import com.edde746.plezy.catalog.trakt.TraktCatalogSource
 import com.edde746.plezy.model.MediaRatingSource
+import com.edde746.plezy.presentation.browse.detailRouteOf
 import com.edde746.plezy.presentation.explore.catalogSourceId
 import com.edde746.plezy.jellyfin.JellyfinClient
 import com.edde746.plezy.jellyfin.JellyfinConnection
@@ -66,7 +67,6 @@ import com.edde746.plezy.presentation.browse.CardOptions
 import com.edde746.plezy.presentation.detail.CollectionStore
 import com.edde746.plezy.presentation.detail.DetailDeps
 import com.edde746.plezy.presentation.detail.MediaDetailStore
-import com.edde746.plezy.presentation.detail.SectionLoad
 import com.edde746.plezy.servers.childScope
 import kotlinx.coroutines.flow.emptyFlow
 import com.edde746.plezy.settings.json.MediaVersionPreferences
@@ -1137,6 +1137,7 @@ class AppSession(
     private val useGlobalHubs = setting(AppSettings.useGlobalHubs)
     // Before the first Home store: it reads its snapshot at once.
     private val homeSnapshots = com.edde746.plezy.presentation.home.HomeSnapshots(graph.filesDirectory)
+    private val showServerNameOnHubs = setting(AppSettings.showServerNameOnHubs)
     private val mutableDiscover = MutableStateFlow(newDiscover(profiles.active.value?.id))
 
     /** Home's data for the active profile: a new store for each profile, the last one closed. */
@@ -1277,10 +1278,7 @@ class AppSession(
         val detail = mediaDetail(route) ?: return null
         return navigator.retain(route, DETAIL_WATCHLIST, {
             DetailWatchlistStore(
-                {
-                    detail.state.first { it.load != SectionLoad.LOADING }
-                    detail.menuItem()
-                },
+                detail::loadedItem,
                 catalog.watchlistCandidates,
                 catalog.state.map { it.watchlistCapableSources },
                 servers.manager.client(route.serverId),
@@ -1397,17 +1395,17 @@ class AppSession(
                 discover,
                 servers.store::client,
                 cardOptions,
-                setting(AppSettings.showServerNameOnHubs),
+                showServerNameOnHubs,
                 servers.watchState,
                 mediaActions,
                 navigator,
                 libraryRow.state,
                 // As the sidebar's library rows.
                 selectLibrary = ::pickLibrary,
-                scope = scope,
+                parentScope = scope,
                 clientsChanged = servers.store.onlineServersChanges,
             )
-        }, { })
+        }, HomeStore::close)
     }
 
     /**
@@ -1653,6 +1651,18 @@ class AppSession(
                 }
                 // The queue reports its own failures, as a shuffle from the show's page does.
                 is PlayLinkResolution.Shuffle -> playQueues.launchShuffledShow(resolution.item).await().message?.let(links::report)
+            }
+            is DeepLink.Details -> when (val resolution = resolver.locate(link.target)) {
+                is PlayLinkResolution.Failure -> links.report(resolution.reason)
+                is PlayLinkResolution.Item -> {
+                    val item = resolution.item
+                    val route = if (resolution.offline) Route.MediaDetail(ServerId(item.serverId!!), item.id, offline = true) else detailRouteOf(item)
+                    if (route != null) {
+                        navigator.remove(Route.Player)
+                        navigator.navigate(route)
+                    }
+                }
+                is PlayLinkResolution.Shuffle -> Unit
             }
             // Replaces whatever plays, as tuning from the guide does.
             is DeepLink.Live -> when (val result = link.channelLink.resolve(servers.store, isOffline = offline)) {

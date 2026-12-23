@@ -61,7 +61,8 @@ private const val TAG = "PlexPlayback"
 
 private const val MALFORMED_PLAYBACK_METADATA = "Malformed Plex playback metadata"
 
-private val PLAYBACK_METADATA_QUERY = mapOf("includeMarkers" to 1, "includeChapters" to 1, "checkFiles" to 1, "includeStreams" to 1)
+private val PLAYBACK_METADATA_QUERY =
+    mapOf("includeMarkers" to 1, "includeChapters" to 1, "checkFiles" to 1, "includeStreams" to 1, "includeGuids" to 1)
 
 /** Plex's `streamType` of a lyrics sidecar. */
 private const val LYRICS_STREAM_TYPE = 4
@@ -680,9 +681,9 @@ suspend fun PlexClient.downloadSubtitle(
 // Extras and cached sources.
 
 /**
- * Chapters and markers from the shared `/library/metadata/{id}` row: cache-first with a lean request on a miss,
- * network-first with [forceRefresh]. Credits markers go when the show or movie has credits detection off. Any failure
- * is empty extras.
+ * Chapters and markers from the shared `/library/metadata/{id}` row: cache-first, network-first with [forceRefresh].
+ * The server is read with playback's query, so the row it caches is never leaner than playback's. Credits markers go
+ * when the show or movie has credits detection off. Any failure is empty extras.
  */
 internal suspend fun PlexClient.fetchPlaybackExtrasImpl(
     itemId: String,
@@ -693,9 +694,7 @@ internal suspend fun PlexClient.fetchPlaybackExtrasImpl(
 ): PlaybackExtras = try {
     val context = captureRequestContext()
     val cacheKey = "/library/metadata/$itemId"
-    val networkCall: suspend () -> MediaServerResponse = {
-        http.get(cacheKey, mapOf("includeChapters" to 1, "includeMarkers" to 1), context.headers)
-    }
+    val networkCall: suspend () -> MediaServerResponse = { http.get(cacheKey, PLAYBACK_METADATA_QUERY, context.headers) }
     val data = if (forceRefresh) {
         fetchWithCacheFallback(cache.store, context.cacheServerId, cacheKey, isOfflineMode, networkCall, { it }, { it.data as? JsonObject })
     } else {
@@ -717,7 +716,7 @@ internal suspend fun PlexClient.fetchPlaybackExtrasImpl(
     PlaybackExtras(chapters = emptyList(), markers = emptyList())
 }
 
-/** The shared metadata row of [ratingKey], cache-first; a miss fetches the detail screen's query shape. */
+/** The shared metadata row of [ratingKey] (a show), cache-first; a miss reads it as its detail screen does. */
 private suspend fun PlexClient.fetchSharedMetadataRow(ratingKey: String, context: PlexClient.RequestContext): JsonObject? {
     val cacheKey = "/library/metadata/$ratingKey"
     val data = fetchWithCacheFirst(
@@ -725,7 +724,7 @@ private suspend fun PlexClient.fetchSharedMetadataRow(ratingKey: String, context
         context.cacheServerId,
         cacheKey,
         isOfflineMode,
-        networkCall = { http.get(cacheKey, PLAYBACK_METADATA_QUERY, context.headers) },
+        networkCall = { http.get(cacheKey, DETAIL_METADATA_QUERY, context.headers) },
         parseCache = { it },
         parseResponse = { it.data as? JsonObject },
     )

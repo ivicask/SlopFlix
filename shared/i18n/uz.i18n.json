@@ -1827,6 +1827,7 @@
   },
   "watchTogether": {
     "title": "Birgalikda tomosha qilish",
+    "roomWithCode": "Xona ${code}",
     "description": "Doʻstlaringiz va oilangiz bilan birga tomosha qiling",
     "createRoom": "Xona yaratish",
     "creatingRoom": "Xona yaratilmoqda…",

@@ -18,6 +18,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.KeyInputModifierNode
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -25,11 +26,13 @@ import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.TraversableNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.findNearestAncestor
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.launch
 
 /**
@@ -108,7 +111,7 @@ internal class FocusHomeNode(var home: () -> Boolean, private var screen: Screen
     private val holding get() = focus?.isFocused == true
 
     /** One of the surface's elements has focus, not the surface itself. */
-    private val onElement get() = focus?.let { it.hasFocus && !it.isFocused } == true
+    val onElement: Boolean get() = focus?.let { it.hasFocus && !it.isFocused } == true
 
     override fun onFocusEvent(focusState: FocusState) {
         val had = focus?.hasFocus == true
@@ -194,6 +197,10 @@ internal class AppFocus {
 
     val held: Boolean get() = group?.focusState?.hasFocus == true
 
+    /** How many keys have gone down and pointers pressed in the app and its overlays: the user's input ([RestoreFocus]). */
+    var inputs = 0
+        private set
+
     /** A surface has taken the drop being told: the surfaces around it leave it. */
     var dropTaken = false
 
@@ -204,20 +211,47 @@ internal class AppFocus {
      */
     val handOffs = HashSet<Any>()
 
+    /**
+     * The one the box around the app and its overlays counts the user's input into and holds the group of: this one,
+     * or, where the box was given this host in place of another's while it stays, the one it began with (Compose keeps
+     * the box's node). [FocusLayer]'s requests read input and focus here; the rest, as before layers, on their host's.
+     */
+    var live: AppFocus = this
+        private set
+
     /** The group, for the box around the app and its overlays. */
     val modifier: Modifier = AppFocusElement(this)
 
     private data class AppFocusElement(val focus: AppFocus) : ModifierNodeElement<AppFocusNode>() {
         override fun create() = AppFocusNode(focus)
 
-        override fun update(node: AppFocusNode) = Unit
+        override fun update(node: AppFocusNode) {
+            focus.live = node.focus
+        }
     }
 
-    private class AppFocusNode(val focus: AppFocus) : DelegatingNode() {
+    private class AppFocusNode(val focus: AppFocus) :
+        DelegatingNode(),
+        KeyInputModifierNode,
+        PointerInputModifierNode {
         private val group = delegate(FocusTargetModifierNode(focusability = Focusability.Never))
+
+        override fun onPreKeyEvent(event: KeyEvent): Boolean {
+            if (event.type == KeyEventType.KeyDown) focus.inputs++
+            return false
+        }
+
+        override fun onKeyEvent(event: KeyEvent): Boolean = false
+
+        override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+            if (pass == PointerEventPass.Initial && pointerEvent.type == PointerEventType.Press) focus.inputs++
+        }
+
+        override fun onCancelPointerInput() = Unit
 
         override fun onAttach() {
             focus.group = group
+            focus.live = focus
         }
 
         override fun onDetach() {
@@ -263,6 +297,9 @@ public class ScreenFocus(public val onView: () -> Boolean) {
      * [home]; true if it has it.
      */
     internal fun hold(): Boolean = homeNode?.hold() == true
+
+    /** One of the screen's elements has focus, not the screen holding it itself ([hold]). */
+    internal val onElement: Boolean get() = homeNode?.onElement == true
 
     /** The screen's place, before its focus group. */
     public val modifier: Modifier = Modifier.then(ScreenAnchorElement(this)).screenHomeGroup(this).focusRequester(group).pointerInput(this) {

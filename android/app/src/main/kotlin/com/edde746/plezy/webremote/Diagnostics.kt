@@ -202,16 +202,24 @@ internal class Diagnostics(private val context: Context, private val describe: (
         synchronized(lock) {
             lines.addLast(Line(++seq, time, level, tag, message))
             while (lines.size > MAX_LINES) lines.removeFirst()
-            write("${stamp.format(Date(time))} $level/$tag: $message\n", flush = level == 'W' || level == 'E')
+            write("${stamp.format(Date(time))} $level/$tag: $message\n", flush = level == 'E' || tag == "MARK")
         }
     }
+
+    private var lastFlush = 0L
 
     private fun write(text: String, flush: Boolean) {
         val out = writer ?: return
         try {
             out.write(text)
             written += text.length
-            if (flush) out.flush()
+            // To flash at most once a minute (errors and marks at once): a flush per 5 s sample and per warning wrote
+            // pages and the journal all the time a recording ran.
+            val now = System.currentTimeMillis()
+            if (flush || now - lastFlush >= FLUSH_MS) {
+                out.flush()
+                lastFlush = now
+            }
             if (written > MAX_FILE_BYTES) {
                 out.close()
                 part++
@@ -365,7 +373,8 @@ internal class Diagnostics(private val context: Context, private val describe: (
                 if (lastThermal >= 0) append('W', "diag", "Thermal status changed: $lastThermal -> $thermal (0 none, 1 light, 2 moderate, 3 severe, 4 critical)")
                 lastThermal = thermal
             }
-            if (Build.VERSION.SDK_INT >= 30) power.getThermalHeadroom(0).takeIf { !it.isNaN() }?.let { json.put("thermalHeadroom", Math.round(it * 100) / 100.0) }
+            // No getThermalHeadroom: asked every sample, Android 14's thermal service keeps adding polls of its own (on an
+            // Amlogic box without a skin sensor hundreds of failed reads a second, most of a core in system_server).
         }
         val temps = JSONObject()
         for ((type, file) in thermalZones) readLong(file)?.let { temps.put(type, if (it > 1000) it / 1000.0 else it.toDouble()) }
@@ -426,7 +435,7 @@ internal class Diagnostics(private val context: Context, private val describe: (
         synchronized(lock) {
             samples.addLast(json)
             while (samples.size > MAX_SAMPLES) samples.removeFirst()
-            write("${stamp.format(Date(now))} S/stats: $json\n", flush = true)
+            write("${stamp.format(Date(now))} S/stats: $json\n", flush = false)
         }
     }
 
@@ -687,6 +696,9 @@ internal class Diagnostics(private val context: Context, private val describe: (
 
     companion object {
         const val SAMPLE_MS = 5_000L
+
+        /** The longest a recorded line waits in memory before it is written. */
+        private const val FLUSH_MS = 60_000L
 
         /** The most log lines kept between two samples (a sample late or skipped). */
         private const val MAX_QUEUED_LOG_LINES = 20_000

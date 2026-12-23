@@ -630,7 +630,10 @@ class DiscoverStore(
             }
             if (freshHubs != null) {
                 val answered = freshHubs.succeededServerIds.mapTo(mutableSetOf()) { it.value }
-                val merged = (hubs.filter { it.serverId == null || it.serverId !in answered } + withoutPlaybackHubs(freshHubs.hubs)).toMutableList()
+                // A server whose promoted hubs failed keeps its rows, and its music rows can still come: those it shows already stay as they are.
+                val kept = hubs.filter { it.serverId == null || it.serverId !in answered }
+                val shown = kept.mapTo(HashSet()) { it.serverId to it.id }
+                val merged = (kept + withoutPlaybackHubs(freshHubs.hubs).filter { (it.serverId to it.id) !in shown }).toMutableList()
                 sortMediaHubsByLibraryOrder(merged, libraries.value)
                 replaceHubs(merged)
                 loadedHubServerIds = loadedHubServerIds + freshHubs.succeededServerIds - freshHubs.failedServerIds - freshHubs.cancelledServerIds
@@ -706,10 +709,10 @@ class DiscoverStore(
             val index = onDeck.indexOfFirst { it.globalKey == event.globalKey }
             if (index >= 0 && (index > 0 || onDeck[index].viewOffsetMs != offset)) {
                 replaceOnDeck(toFront(onDeck, index, onDeck[index].playedTo(offset)), hasMore)
-                publish()
+                publish(save = false)
                 syncShelf(onDeck)
             } else if (index < 0 && promoteCopy(event.globalKey, offset)) {
-                publish()
+                publish(save = false)
                 syncShelf(onDeck)
             }
             return
@@ -926,10 +929,12 @@ class DiscoverStore(
 
     private fun visibleItems(): List<MediaItem> = onDeck + hubs.flatMap { it.items } + copyItems()
 
-    private fun publish() {
+    // SlopFlix: a playing film's progress (every 30 s) updates the screen only. Writing the whole Home file to flash on
+    // each tick cost tens of MB an hour on TV boxes; the next load or change saves it, with the newer progress in it.
+    private fun publish(save: Boolean = true) {
         if (closed) return
         mutableState.value = DiscoverState(onDeck, hasMore, hubs, onDeckLoad, hubsLoad, error, failedServerIds)
-        saveSnapshot()
+        if (save) saveSnapshot()
     }
 
     /** Home as fetched, kept for the next start ([HomeSnapshots]): a few seconds after it settles, once. */

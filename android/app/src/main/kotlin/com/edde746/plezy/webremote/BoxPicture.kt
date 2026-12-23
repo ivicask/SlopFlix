@@ -9,7 +9,8 @@ import org.json.JSONObject
  * AI-SR demo, the picture split with AI-SR on one side only. Set through the vendor's SystemControl service with its
  * own client (`droidlogic.software.core`, a `uses-library` that is not required): the box's policy lets apps call it.
  * Each change is saved by the service, so it stays after a restart, as the settings app's own does. Nothing on other
- * devices: [json] says unsupported.
+ * devices: [json] says unsupported. Firmware may keep the service to system apps (Homatics' of December 2026 does): the
+ * client is there but reaches nothing, and [json] says blocked.
  */
 internal object BoxPicture {
     private const val TAG = "BoxPicture"
@@ -26,6 +27,12 @@ internal object BoxPicture {
         }
     }
 
+    /** Set once the service didn't answer: [aisrLevel], asked with every diagnostics sample, then leaves it alone. */
+    @Volatile private var blocked = false
+
+    /** Whether the service answers; asked anew each time the page asks. */
+    private fun reachable(): Boolean = (call("GetAisrMode") is Int).also { blocked = !it }
+
     private fun call(name: String, vararg args: Int): Any? {
         val m = manager ?: return null
         return try {
@@ -39,10 +46,11 @@ internal object BoxPicture {
     private fun has(name: String): Boolean = call(name) as? Boolean ?: false
 
     /** The AI-SR level the box applies now (0 off to 3 high), or null without the controls. */
-    fun aisrLevel(): Int? = if (manager == null) null else call("GetAisrMode") as? Int
+    fun aisrLevel(): Int? = if (manager == null || blocked) null else (call("GetAisrMode") as? Int).also { blocked = it == null }
 
     fun json(): JSONObject {
         if (manager == null) return JSONObject().put("supported", false)
+        if (!reachable()) return JSONObject().put("supported", false).put("blocked", true)
         return JSONObject()
             .put("supported", true)
             .put("hasAisr", has("hasAisrFunc"))
@@ -57,6 +65,7 @@ internal object BoxPicture {
     /** Sets what [body] names (aisr, aipq, aicolor: 0 to 3; demo: true or false) and returns the state after. */
     fun set(body: JSONObject): JSONObject {
         if (manager == null) throw IllegalStateException("This device has no Amlogic picture controls")
+        if (!reachable()) throw IllegalStateException("This box's firmware doesn't let apps change its AI picture settings")
         fun level(key: String) = body.getInt(key).also { require(it in 0..3) { "$key: 0 to 3" } }
         if (body.has("aisr")) call("SetAisrMode", level("aisr"), 1).also { Log.i(TAG) { "AI-SR ${body.getInt("aisr")}: $it" } }
         if (body.has("aipq")) call("SetAipqMode", level("aipq"), 1).also { Log.i(TAG) { "AI-PQ ${body.getInt("aipq")}: $it" } }

@@ -1827,6 +1827,7 @@
   },
   "watchTogether": {
     "title": "Titta tillsammans",
+    "roomWithCode": "Rum ${code}",
     "description": "Titta på innehåll synkroniserat med vänner och familj",
     "createRoom": "Skapa rum",
     "creatingRoom": "Skapar rum…",

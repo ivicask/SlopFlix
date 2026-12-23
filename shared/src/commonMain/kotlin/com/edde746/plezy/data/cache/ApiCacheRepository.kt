@@ -47,6 +47,9 @@ class ApiCacheRepository internal constructor(private val db: Db) : ApiCacheStor
         }
         db.write {
             val now = now()
+            // SlopFlix: the same answer again, stamped recently, isn't rewritten (rows up to 1.5 MB, flash writes).
+            val row = q.apiCacheQueries.selectByKey(key).executeAsOneOrNull()
+            if (row != null && row.data_ == json && now - row.cached_at < SAME_DATA_RESTAMP_MS) return@write
             q.apiCacheQueries.insertIfAbsent(key, json, now)
             q.apiCacheQueries.rewrite(json, now, key)
         }
@@ -83,8 +86,7 @@ class ApiCacheRepository internal constructor(private val db: Db) : ApiCacheStor
 
     /** Every row whose key starts with [keyPrefix] and ends with [keySuffix], in key order; no wildcards. */
     override suspend fun rowsMatching(keyPrefix: String, keySuffix: String): List<ApiCacheRow> =
-        db.read { apiCacheQueries.selectByPrefix(keyPrefix).executeAsList() }
-            .filter { it.cache_key.endsWith(keySuffix) }
+        db.read { apiCacheQueries.selectByPrefixAndSuffix(keyPrefix, keySuffix).executeAsList() }
             .map { it.toModel() }
 
     /** Removes every row, pinned ones too (a full sign-out). */
@@ -115,6 +117,9 @@ class ApiCacheRepository internal constructor(private val db: Db) : ApiCacheStor
          * can't read a larger one; the margin is for the key and the other columns.
          */
         const val MAX_ROW_BYTES = 1_572_864L
+
+        /** A row holding the same answer is stamped again only when older than this (10 min). */
+        const val SAME_DATA_RESTAMP_MS = 600_000L
     }
 }
 

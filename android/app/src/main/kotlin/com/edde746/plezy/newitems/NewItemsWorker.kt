@@ -3,6 +3,7 @@ package com.edde746.plezy.newitems
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
@@ -30,18 +31,18 @@ import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * SlopFlix: checks the libraries that notify about new items ([NewItemAlerts]) every 15 minutes while the device has a
- * network, starting the app's core in the background when it isn't running, and posts a notification per new item on
+ * SlopFlix: checks the libraries that notify about new items ([NewItemAlerts]) every 30 minutes (15 on a TV, which runs
+ * on mains power) while the device has a network and its battery is not low, starting the app's core in the background when it isn't running, and posts a notification per new item on
  * the library's channel: with sound, vibrate only or silent ([NewItemNotifications]).
  */
 internal class NewItemsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val application = applicationContext as PlezyApplication
         val product = withContext(Dispatchers.Main) { application.product }
-        val app = withTimeoutOrNull(90.seconds) { product.root.screen.mapNotNull { (it as? RootScreen.Main)?.app }.first() }
+        val app = withTimeoutOrNull(30.seconds) { product.root.screen.mapNotNull { (it as? RootScreen.Main)?.app }.first() }
             ?: return Result.success().also { Log.i(TAG) { "No signed-in app to check" } }
         val libraries = app.servers.libraries
-        if (!libraries.hasLoaded) withTimeoutOrNull(60.seconds) { libraries.loadLibraries() }
+        if (!libraries.hasLoaded) withTimeoutOrNull(30.seconds) { libraries.loadLibraries() }
         val notices = NewItemAlerts.check(app.servers, app.graph.data.deviceSettings)
         NewItemNotifications(applicationContext).post(notices)
         return Result.success()
@@ -51,17 +52,18 @@ internal class NewItemsWorker(context: Context, params: WorkerParameters) : Coro
         private const val TAG = "NewItemsWorker"
         private const val WORK = "new_items"
 
-        /** Checks every 15 minutes while any library notifies; stops otherwise. */
+        /** Checks while any library notifies; stops otherwise. */
         fun schedule(context: Context, on: Boolean) {
             val work = WorkManager.getInstance(context)
             if (!on) {
                 work.cancelUniqueWork(WORK)
                 return
             }
-            val request = PeriodicWorkRequestBuilder<NewItemsWorker>(15, TimeUnit.MINUTES)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            val tv = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+            val request = PeriodicWorkRequestBuilder<NewItemsWorker>(if (tv) 15 else 30, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build())
                 .build()
-            work.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+            work.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
         }
     }
 }

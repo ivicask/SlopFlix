@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -57,7 +56,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -117,6 +115,7 @@ import com.edde746.plezy.ui.image.BACKDROP_SCALE
 import com.edde746.plezy.ui.image.LocalArtworkDisplay
 import com.edde746.plezy.ui.image.SizedArtwork
 import com.edde746.plezy.ui.image.blurred
+import com.edde746.plezy.ui.image.closeNative
 import com.edde746.plezy.ui.image.toCoilBitmap
 import com.edde746.plezy.ui.image.toComposeBitmap
 import com.edde746.plezy.ui.navigation.ScrollEdgeScrim
@@ -190,10 +189,10 @@ fun HomeScreen(app: AppSession, modifier: Modifier = Modifier) {
  * window's first element focus as it opens: the shortcuts, on a launch with Home's data kept) and goes to that card.
  * Until the user moves it, focus Home placed follows a new first card (Continue Watching arriving after the
  * hubs), and the list goes back to its top ([KeepAtTop]). Focus a key took elsewhere (the shortcuts, the navigation)
- * stays there, and a Home under another screen or tab takes none until it is on view again ([RestoreFocus]). Off TV
- * nothing is focused in touch mode; once keys are in use focus lands on that same first card. Up from the first hub
- * goes to the shortcuts (to the notice's Retry when it shows, and from there to the shortcuts), Down from the shortcuts
- * to the first hub's first card (to Retry first).
+ * stays there, and a Home under another screen or tab takes none until it is on view again ([RestoreFocus]). In touch
+ * mode nothing is focused, on TV too (a phone in its TV layout); the key that ends the touch brings focus to that same
+ * first card. Up from the first hub goes to the shortcuts (to the notice's Retry when it shows, and from there to the
+ * shortcuts), Down from the shortcuts to the first hub's first card (to Retry first).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -318,11 +317,9 @@ internal fun HomeContent(
         if (statusBarOverlap > 0.dp) ScrollEdgeScrim({ list.canScrollBackward }, statusBarOverlap)
         state.message?.let { TimedToast(it, "home.message", actions.messageShown, Modifier.align(Alignment.BottomCenter)) }
     }
-    // In touch mode (a phone, or after a tap or a click) Home places no focus, as Android focuses nothing while the user
-    // touches the screen; a key press leaves touch mode and focus comes to the first card.
-    val touch = LocalInputModeManager.current.inputMode == InputMode.Touch
-    val fallback = firstCard?.takeIf { appearance.tv || !touch }
-    RestoreFocus(memory, ready = fallback != null, fallback = fallback, remembered = { !appearance.tv || keyed })
+    // In touch mode (a phone, or after a tap or a click) the cards take no focus, as Android focuses nothing while the
+    // user touches the screen; the key that ends the touch brings focus to the first card.
+    RestoreFocus(memory, ready = firstCard != null, fallback = firstCard, remembered = { !appearance.tv || keyed })
 }
 
 /**
@@ -487,24 +484,28 @@ private class BackdropArtwork(private val background: Color, private val rtl: Bo
         val artwork = blurred(input.toComposeBitmap(), BACKDROP_BLUR)
         val baked = ImageBitmap(width, height, hasAlpha = false)
         val area = Size(width.toFloat(), height.toFloat())
-        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(baked), area) {
-            drawRect(background)
-            val scale = max(area.width / artwork.width, area.height / artwork.height)
-            val drawn = IntSize((artwork.width * scale).roundToInt(), (artwork.height * scale).roundToInt())
-            drawImage(artwork, dstOffset = IntOffset(if (rtl) 0 else width - drawn.width, 0), dstSize = drawn, alpha = BACKDROP_ALPHA)
-            val fadeTop = area.height * 0.3f
-            drawRect(
-                Brush.verticalGradient(*fadeStops(background, 1f, 0f, from = 1f), startY = fadeTop, endY = area.height),
-                topLeft = Offset(0f, fadeTop),
-                size = Size(area.width, area.height - fadeTop),
-            )
-            val fade = area.width * BACKDROP_FADE
-            val across = fadeStops(background, 0f, 1f, from = 1f)
-            if (rtl) {
-                drawRect(Brush.horizontalGradient(*across, startX = area.width, endX = area.width - fade), topLeft = Offset(area.width - fade, 0f), size = Size(fade, area.height))
-            } else {
-                drawRect(Brush.horizontalGradient(*across, startX = 0f, endX = fade), size = Size(fade, area.height))
+        try {
+            CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(baked), area) {
+                drawRect(background)
+                val scale = max(area.width / artwork.width, area.height / artwork.height)
+                val drawn = IntSize((artwork.width * scale).roundToInt(), (artwork.height * scale).roundToInt())
+                drawImage(artwork, dstOffset = IntOffset(if (rtl) 0 else width - drawn.width, 0), dstSize = drawn, alpha = BACKDROP_ALPHA)
+                val fadeTop = area.height * 0.3f
+                drawRect(
+                    Brush.verticalGradient(*fadeStops(background, 1f, 0f, from = 1f), startY = fadeTop, endY = area.height),
+                    topLeft = Offset(0f, fadeTop),
+                    size = Size(area.width, area.height - fadeTop),
+                )
+                val fade = area.width * BACKDROP_FADE
+                val across = fadeStops(background, 0f, 1f, from = 1f)
+                if (rtl) {
+                    drawRect(Brush.horizontalGradient(*across, startX = area.width, endX = area.width - fade), topLeft = Offset(area.width - fade, 0f), size = Size(fade, area.height))
+                } else {
+                    drawRect(Brush.horizontalGradient(*across, startX = 0f, endX = fade), size = Size(fade, area.height))
+                }
             }
+        } finally {
+            artwork.toCoilBitmap().closeNative()
         }
         return baked.toCoilBitmap()
     }

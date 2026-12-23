@@ -19,6 +19,8 @@ import com.edde746.plezy.profiles.Profile
  * plezy://play?server=<serverId>&id=<itemId>[&mode=next|shuffle]
  * plezy://play?type=movie|show&tmdb=<n>|tvdb=<n>|imdb=tt<n>|plex=<hash>[&mode=next|shuffle]
  * plezy://play?content_id=plezy_<serverId>_<itemId>      (launcher shelf rows)
+ * plezy://details?server=<serverId>&id=<itemId>           (opens the title's page, plays nothing)
+ * plezy://details?type=movie|show&tmdb=<n>|tvdb=<n>|imdb=tt<n>|plex=<hash>
  * plezy://live?channel=<channel>[&server=<serverId>][&start=beginning|live]
  * plezy://external-player/<result>/<session>?...           (external player return links)
  * ```
@@ -50,6 +52,11 @@ sealed interface DeepLink {
             PLAY,
             target.params() + listOfNotNull(if (mode == PlayMode.SHUFFLE) "mode" to "shuffle" else null) + profileParam(profile),
         )
+    }
+
+    /** `plezy://details`: open one title's page without playing it. */
+    data class Details(val target: PlayTarget, override val profile: String? = null) : DeepLink {
+        override fun toUrl(): String = url(DETAILS, target.params() + profileParam(profile))
     }
 
     /**
@@ -94,6 +101,7 @@ sealed interface DeepLink {
         const val SCHEME = "slopflix"
         private const val OPEN = "open"
         private const val PLAY = "play"
+        private const val DETAILS = "details"
         private const val LIVE = "live"
         private const val EXTERNAL_PLAYER = "external-player"
 
@@ -114,6 +122,7 @@ sealed interface DeepLink {
             return when (host) {
                 OPEN -> Open(profile)
                 PLAY -> parsePlay(::param, profile)
+                DETAILS -> parseTarget(::param)?.let { Details(it, profile) }
                 LIVE -> parseLive(::param, profile)
                 EXTERNAL_PLAYER -> ExternalPlayerReturn(url)
                 else -> null

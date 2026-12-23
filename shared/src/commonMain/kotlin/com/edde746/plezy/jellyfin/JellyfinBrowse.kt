@@ -5,6 +5,7 @@ import com.edde746.plezy.backend.MediaServerHttpException
 import com.edde746.plezy.backend.MediaServerTimeouts
 import com.edde746.plezy.backend.PLAYBACK_METADATA_CACHE_FRESHNESS
 import com.edde746.plezy.log.Log
+import com.edde746.plezy.model.ExternalIds
 import com.edde746.plezy.model.LibraryFilterOperator
 import com.edde746.plezy.model.LibraryFilterResult
 import com.edde746.plezy.model.LibraryGenre
@@ -430,6 +431,19 @@ internal class JellyfinBrowse(
      * order their items landed, so an earlier answer never overwrites a later one.
      */
     private suspend fun fetchItem(id: String, cacheWrites: CoroutineScope): MediaItem? = itemFlight.run(id) { fetchItemOnce(id, cacheWrites) }
+
+    /**
+     * The `ProviderIds` of [id]'s detail row cached in the last [PLAYBACK_METADATA_CACHE_FRESHNESS] (the detail screen's
+     * own read), whatever its age while offline; null without such a row.
+     */
+    suspend fun cachedExternalIds(id: String): ExternalIds? {
+        val row = if (core.offlineMode) {
+            core.store?.get(core.cacheServerId, itemCacheKey(id))
+        } else {
+            core.store?.getIfFresh(core.cacheServerId, itemCacheKey(id), PLAYBACK_METADATA_CACHE_FRESHNESS)
+        }
+        return row?.let { ExternalIds.fromJellyfinProviderIds(it.obj("ProviderIds")) }
+    }
 
     /** [fetchItem], but a cached detail row younger than [PLAYBACK_METADATA_CACHE_FRESHNESS] skips the round trip. */
     suspend fun fetchItemFreshCacheFirst(id: String): MediaItem? {

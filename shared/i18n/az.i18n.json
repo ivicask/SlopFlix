@@ -1827,6 +1827,7 @@
   },
   "watchTogether": {
     "title": "Birlikdə İzlə",
+    "roomWithCode": "Otaq ${code}",
     "description": "Dostlarınız və ailənizlə eyni vaxtda baxın",
     "createRoom": "Otaq yarat",
     "creatingRoom": "Otaq yaradılır…",

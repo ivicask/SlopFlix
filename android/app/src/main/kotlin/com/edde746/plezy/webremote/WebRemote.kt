@@ -2,6 +2,7 @@ package com.edde746.plezy.webremote
 
 import android.app.ActivityManager
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
@@ -574,10 +575,24 @@ internal class WebRemote(private val application: PlezyApplication, private val 
 
     private val audio get() = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
-    /** The box's media volume. `fixed`: its HDMI output has no volume of its own; steps go to the TV over HDMI-CEC, if it takes them. */
+    /**
+     * The box's media volume. `fixed`: its HDMI output has no volume of its own; steps go to the TV or soundbar over
+     * HDMI-CEC, if it takes them, and neither its level nor its mute can be read back.
+     */
     private fun volume(): JSONObject = JSONObject().put("vol", audio.getStreamVolume(AudioManager.STREAM_MUSIC))
         .put("max", audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).put("muted", audio.isStreamMute(AudioManager.STREAM_MUSIC))
-        .put("fixed", audio.isVolumeFixed)
+        .put("fixed", audio.isVolumeFixed || hdmiAtFullVolume())
+
+    /**
+     * Android holds an HDMI output at full volume when the TV or soundbar sets the level, yet [AudioManager.isVolumeFixed]
+     * says false there. The output's volume behaviour isn't public, so it is told by HDMI output at the maximum: a box
+     * that does set its own volume leaves the maximum at the first step down.
+     */
+    private fun hdmiAtFullVolume(): Boolean {
+        val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+        return outputs.any { it in HDMI_OUTPUTS } && AudioDeviceInfo.TYPE_BLUETOOTH_A2DP !in outputs &&
+            audio.getStreamVolume(AudioManager.STREAM_MUSIC) == audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    }
 
     /** `by`: +1/-1 steps; `mute`: toggle. Shown on the TV with the system's own volume bar. */
     private fun setVolume(body: JSONObject): JSONObject {
@@ -610,6 +625,8 @@ internal class WebRemote(private val application: PlezyApplication, private val 
         private const val TAG = "webremote"
         private const val COOKIE = "sf_session"
         /** What a browser without the password may still load: the page (it asks for the password) and its icons. */
+        /** Outputs whose level the TV or soundbar sets; 29 is TYPE_HDMI_EARC (Android 12). */
+        private val HDMI_OUTPUTS = setOf(AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC, 29)
         private val OPEN_PATHS = setOf("/", "/index.html", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/api/login")
         private val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain")
         private val WEB_MANIFEST = JSONObject().put("name", "SlopFlix Web Remote").put("short_name", "SlopFlix Remote").put("start_url", "/").put("scope", "/")

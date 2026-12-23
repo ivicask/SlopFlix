@@ -131,8 +131,16 @@ class DeepLinkTest {
     }
 
     @Test
+    fun aDetailsLinkNamesOneTitle() {
+        assertEquals(DeepLink.Details(PlayTarget.Item(ServerId("abc"), "42")), DeepLink.parse("slopflix://details?server=abc&id=42"))
+        assertEquals(DeepLink.Details(PlayTarget.Catalog(MediaKind.MOVIE, ExternalIds(tmdb = 603))), DeepLink.parse("slopflix://details?type=movie&tmdb=603"))
+        assertEquals(null, DeepLink.parse("slopflix://details?id=42"))
+    }
+
+    @Test
     fun aLinkWrittenOutParsesBackToTheSameLink() {
         val links = listOf(
+            DeepLink.Details(PlayTarget.Item(ServerId("srv 1&2"), "a_b-c"), profile = "Kids"),
             DeepLink.Open(),
             DeepLink.Open(profile = "Kids"),
             DeepLink.Play(PlayTarget.Item(ServerId("srv 1&2"), "a_b-c")),

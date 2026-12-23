@@ -3,6 +3,7 @@ package com.edde746.plezy.plex
 import com.edde746.plezy.backend.HubFetchDiagnostics
 import com.edde746.plezy.backend.ItemWithOnDeck
 import com.edde746.plezy.backend.LibraryEventChannel
+import com.edde746.plezy.backend.MediaServerAuthException
 import com.edde746.plezy.backend.MediaServerHttpException
 import com.edde746.plezy.backend.MediaServerTimeouts
 import com.edde746.plezy.backend.PlaybackReportMetadata
@@ -59,7 +60,16 @@ private val COLLECTION_CHILDREN_PATH = Regex("^/library/collections/[^/]+/childr
 private val VIDEO_KINDS = setOf(MediaKind.MOVIE, MediaKind.SHOW, MediaKind.SEASON, MediaKind.EPISODE)
 private val MUSIC_KINDS = setOf(MediaKind.ARTIST, MediaKind.ALBUM, MediaKind.TRACK)
 private val SEARCH_KINDS = setOf(MediaKind.MOVIE, MediaKind.SHOW, MediaKind.ARTIST, MediaKind.ALBUM, MediaKind.TRACK)
-private val FULL_METADATA_QUERY: Map<String, Any?> = mapOf("includeChapters" to 1, "includeMarkers" to 1, "checkFiles" to 1, "includeStreams" to 1)
+
+/**
+ * The item's read for its detail screen, its row cached: chapters, markers, streams and the item's guids, the files
+ * unchecked (`checkFiles` waits until each file can be read, seconds on a sleeping disk; playback and the file info ask
+ * for it themselves).
+ */
+internal val DETAIL_METADATA_QUERY: Map<String, Any?> =
+    mapOf("includeChapters" to 1, "includeMarkers" to 1, "includeStreams" to 1, "includeGuids" to 1)
+private val FULL_METADATA_QUERY: Map<String, Any?> =
+    mapOf("includeChapters" to 1, "includeMarkers" to 1, "checkFiles" to 1, "includeStreams" to 1, "includeGuids" to 1)
 
 private fun isVideoHubItem(item: MediaItem) = item.kind in VIDEO_KINDS
 
@@ -278,13 +288,7 @@ private fun shouldFallbackItemLookup(error: Throwable) = error is MediaServerHtt
 
 private suspend fun PlexClient.fetchMetadataWithImages(ratingKey: String, includeOnDeck: Boolean): ItemWithOnDeck {
     val endpoint = plexMetadataPath(ratingKey)
-    val query = buildMap<String, Any?> {
-        put("includeChapters", 1)
-        put("includeMarkers", 1)
-        if (includeOnDeck) put("includeOnDeck", 1)
-        put("checkFiles", 1)
-        put("includeStreams", 1)
-    }
+    val query = if (includeOnDeck) DETAIL_METADATA_QUERY + ("includeOnDeck" to 1) else DETAIL_METADATA_QUERY
     val context = captureRequestContext()
     return fetchWithCacheFallback(
         cache = cache.store,
@@ -537,12 +541,17 @@ internal suspend fun PlexClient.fetchMoreHubItemsPageImpl(hubId: String, start: 
 /**
  * Continue watching from the provider's continue-watching hub, else `/hubs` (`home.continue,home.ondeck`); both honour
  * the server's on-deck window. Episodes of one show collapse to the first, replaced by a later one with progress when
- * the first has none. Missing show logos are filled in.
+ * the first has none. Missing show logos are filled in. With [excludedLibraryIds] the request names the visible
+ * sections so the server's count fills from them; a non-numeric section key cannot be named, so the request then
+ * stays unscoped, as it does when the sections can't be listed.
  */
-internal suspend fun PlexClient.fetchContinueWatchingImpl(count: Int?): List<MediaItem> {
+internal suspend fun PlexClient.fetchContinueWatchingImpl(count: Int?, excludedLibraryIds: Set<String>): List<MediaItem> {
+    val visibleIds = if (excludedLibraryIds.isEmpty()) null else visibleLibraryIds(excludedLibraryIds)
+    if (visibleIds != null && visibleIds.isEmpty()) return emptyList()
     val hubKey = providers.continueWatchingHubKey
     val query = buildMap<String, Any?> {
         put("count", count)
+        if (visibleIds != null && visibleIds.all { id -> id.all(Char::isDigit) }) put("contentDirectoryID", visibleIds.joinToString(","))
         put("includeGuids", 1)
         if (hubKey == null) put("identifier", "home.continue,home.ondeck")
     }
@@ -571,6 +580,15 @@ internal suspend fun PlexClient.fetchContinueWatchingImpl(count: Int?): List<Med
         result += item
     }
     return backfillMissingLogos(result)
+}
+
+/** The library ids outside [excludedLibraryIds]; null when the sections can't be listed. A refused token still fails. */
+private suspend fun PlexClient.visibleLibraryIds(excludedLibraryIds: Set<String>): List<String>? = try {
+    fetchLibrariesImpl().map { it.id }.filter { it !in excludedLibraryIds }
+} catch (e: Exception) {
+    if (e is CancellationException || e is MediaServerAuthException || (e is MediaServerHttpException && e.statusCode == 401)) throw e
+    Log.d(TAG, e) { "Continue watching left unscoped: library sections unavailable" }
+    null
 }
 
 /**

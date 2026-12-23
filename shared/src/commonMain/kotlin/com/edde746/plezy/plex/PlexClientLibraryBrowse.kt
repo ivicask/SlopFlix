@@ -2,6 +2,7 @@ package com.edde746.plezy.plex
 
 import com.edde746.plezy.backend.MediaServerHttpException
 import com.edde746.plezy.backend.MediaServerTimeouts
+import com.edde746.plezy.backend.PLAYBACK_METADATA_CACHE_FRESHNESS
 import com.edde746.plezy.backend.net.MediaServerResponse
 import com.edde746.plezy.backend.net.fetchWithCacheFallback
 import com.edde746.plezy.backend.net.retryTransientMediaServerCall
@@ -438,19 +439,38 @@ internal suspend fun PlexClient.searchPeopleImpl(query: String, limit: Int, excl
 // External ids.
 
 /**
- * An item's ids: the modern `Guid` array wins per field and the legacy scalar `guid` fills the rest. A 404 (the item
- * is gone) reads as no ids; every other failure propagates, so an outage never reads as an unmatched item.
+ * An item's ids from its cached row, without a request; null when the row can't say. Every read that caches an item's
+ * row asks for its `Guid` tags (`includeGuids`), so a row cached in the last [PLAYBACK_METADATA_CACHE_FRESHNESS] (the
+ * detail screen's own read, playback's) answers when it holds the `Guid` array; a row without it (an item without
+ * modern ids, which the server then omits, or a row an earlier version cached) can't. Offline any cached row answers.
  */
-internal suspend fun PlexClient.fetchExternalIdsImpl(itemId: String): ExternalIds {
-    val response = try {
-        getWithFailover("/library/metadata/$itemId", mapOf("includeGuids" to 1))
+internal suspend fun PlexClient.cachedExternalIdsImpl(itemId: String, context: PlexClient.RequestContext): ExternalIds? {
+    val endpoint = plexMetadataPath(itemId)
+    if (isOfflineMode) return cache.store.get(context.cacheServerId, endpoint).mediaContainer()?.get("Metadata").firstObject()?.let(::plexExternalIds)
+    val row = cache.store.getIfFresh(context.cacheServerId, endpoint, PLAYBACK_METADATA_CACHE_FRESHNESS)
+    return row.mediaContainer()?.get("Metadata").firstObject()?.takeIf { it["Guid"] is JsonArray }?.let(::plexExternalIds)
+}
+
+/**
+ * Items' ids from one `/library/metadata/{id,id,…}` read with their `Guid` tags, as [context]'s user: the modern `Guid`
+ * array wins per field and the legacy scalar `guid` fills the rest. An item the read leaves out, or a 404 for all of
+ * them, is gone and has no ids; every other failure propagates, so an outage never reads as unmatched items.
+ */
+internal suspend fun PlexClient.fetchExternalIdsImpl(itemIds: List<String>, context: PlexClient.RequestContext): Map<String, ExternalIds> {
+    val rows = try {
+        val path = "/library/metadata/" + itemIds.joinToString(",") { plexPathSegment(it) }
+        getWithFailover(path, mapOf("includeGuids" to 1), context.headers).data.mediaContainer()?.get("Metadata").objectList()
     } catch (e: MediaServerHttpException) {
-        if (e.statusCode == 404) return ExternalIds()
+        if (e.statusCode == 404) return emptyMap()
         throw e
     }
-    val first = response.firstMetadata() ?: return ExternalIds()
-    return ExternalIds.fromGuids(first["Guid"] as? JsonArray).fillFrom(ExternalIds.fromLegacyPlexGuid(first["guid"].stringOrNull()))
+    return buildMap {
+        for (row in rows) row["ratingKey"].scalarString()?.let { put(it, plexExternalIds(row)) }
+    }
 }
+
+private fun plexExternalIds(row: JsonObject): ExternalIds =
+    ExternalIds.fromGuids(row["Guid"] as? JsonArray).fillFrom(ExternalIds.fromLegacyPlexGuid(row["guid"].stringOrNull()))
 
 /**
  * Server-wide reverse lookup of a movie or show: one `/library/all?guid=` prefix-filter request for [plexGuid] and every

@@ -121,8 +121,19 @@ internal fun planWatchNext(
         val row = kept[program.key]
         when {
             row == null -> insert += program
-            row.program != program -> update += row.id to program
+            !row.program.sameAs(program) -> update += row.id to program
         }
     }
     return WatchNextPlan(insert, update, delete, removals)
 }
+
+/**
+ * SlopFlix: the same row for the TV provider, a playing film's position moved by less than [POSITION_SLACK_MS] apart.
+ * Its progress comes every 30 s; rewriting the row each time cost the TV provider's database flash writes, while the
+ * launcher's progress bar can't show the difference.
+ */
+internal fun WatchNextProgram.sameAs(other: WatchNextProgram): Boolean =
+    this == other || (kotlin.math.abs(lastPlaybackPositionMillis.toLong() - other.lastPlaybackPositionMillis) < POSITION_SLACK_MS &&
+        this == other.copy(lastPlaybackPositionMillis = lastPlaybackPositionMillis))
+
+private const val POSITION_SLACK_MS = 5 * 60_000L

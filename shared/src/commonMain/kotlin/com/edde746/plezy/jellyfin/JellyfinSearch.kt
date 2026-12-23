@@ -28,7 +28,6 @@ internal class JellyfinSearch(
     private val core: JellyfinCore,
     /** The library views less Live TV's: the client's last loaded list when it has one, else a fresh `/Views` fetch. */
     private val fetchLibraries: suspend () -> List<MediaLibrary>,
-    private val fetchItem: suspend (String) -> MediaItem?,
     private val fetchChildren: suspend (String) -> List<MediaItem>,
     private val stampLibrary: suspend (MediaItem) -> MediaItem,
 ) {
@@ -290,9 +289,23 @@ internal class JellyfinSearch(
         item
     }
 
-    /** The detail row's `ProviderIds`; empty when the server has none or no such item (404). */
-    suspend fun fetchExternalIds(itemId: String): ExternalIds =
-        ExternalIds.fromJellyfinProviderIds(fetchItem(itemId)?.raw?.obj("ProviderIds"))
+    /** Items' `ProviderIds` from one `/Items?Ids=` read of those ids alone; an item the read leaves out is gone and has none. */
+    suspend fun fetchExternalIds(itemIds: List<String>): Map<String, ExternalIds> {
+        val rows = fetchItemsArray(
+            "/Items",
+            listOf(
+                "userId" to core.userId,
+                "Ids" to itemIds.joinToString(","),
+                "Fields" to "ProviderIds",
+                "EnableImages" to "false",
+                "EnableUserData" to "false",
+                "EnableTotalRecordCount" to "false",
+            ),
+        )
+        return buildMap {
+            for (row in rows) row.str("Id")?.let { put(it, ExternalIds.fromJellyfinProviderIds(row.obj("ProviderIds"))) }
+        }
+    }
 
     private suspend fun fetchItemsArray(path: String, query: List<Pair<String, String?>>): List<JsonObject> =
         core.itemsArray(core.get(path, query).throwIfError().data)

@@ -272,7 +272,7 @@ internal class AndroidPlatform(context: Context, override val downloads: Android
             override val engine: PlayerEngine = nova
             override val hardwareDecoder = HardwareDecoder.ANDROID
             override val mediaControls: MediaControlsHost = this@AndroidPlatform.mediaControls
-            override val output: PlaybackOutputHost = AndroidPlaybackOutput(context, nova, { activity?.window }) {
+            override val output: PlaybackOutputHost = AndroidPlaybackOutput(context, nova, { activity?.window }, restoresBeforeExit = isTelevision) {
                 this@AndroidPlatform.mediaControls.displaySwitching = it
             }
 

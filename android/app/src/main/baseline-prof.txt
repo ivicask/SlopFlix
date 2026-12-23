@@ -1,0 +1,3 @@
+# SlopFlix: compiles the whole app, libraries included, to machine code at install, beside the journeys' own profile in
+# generated/baselineProfiles (which also says what start-up needs). Costs storage, saves the warm-up on every screen.
+HPL**->**(**)**

@@ -98,7 +98,9 @@ class SystemShelf(private val homeScreen: HomeScreen?, private val now: () -> Lo
             posterSource = posterSource(client, artwork, hideSpoilers, episodePosterMode),
             durationMillis = durationMs ?: 0,
             positionMillis = viewOffsetMs ?: 0,
-            lastEngagedMillis = lastViewedAt?.let { it * 1000 } ?: now(),
+            // SlopFlix: never "now" for an item the server gives no view time (next episodes): a new time on every
+            // publish rewrote every such row of the TV's Watch Next (flash writes) and brought back rows the user removed.
+            lastEngagedMillis = (lastViewedAt ?: updatedAt ?: addedAt)?.let { it * 1000 } ?: now(),
             seriesTitle = grandparentTitle,
             seasonNumber = parentIndex,
             episodeNumber = index,

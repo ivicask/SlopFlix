@@ -204,11 +204,11 @@ class PlezyActivity : ComponentActivity() {
         pendingLink?.let { outState.putString(PENDING_LINK, it) }
     }
 
-    /** The `plezy://` link [intent] views (the manifest's intent filter), if any, to [openUrl]. */
+    /** The `slopflix://` link [intent] views (the manifest's intent filter), if any, to [openUrl]. */
     private fun openLink(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
         val url = intent.dataString ?: return
-        if (url.startsWith("plezy:", ignoreCase = true)) openUrl(url)
+        if (url.startsWith("${com.edde746.plezy.links.DeepLink.SCHEME}:", ignoreCase = true)) openUrl(url)
     }
 
     /**

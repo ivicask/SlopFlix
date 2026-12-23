@@ -239,7 +239,7 @@ nav button.on svg{background:var(--card2)}
     <input type="text" id="typed" placeholder="Type into the focused field on the TV (search)">
     <div class="btns" style="margin-top:8px"><button class="b acc" onclick="sendText()">Send text</button><button class="b" onclick="key('delete')">Backspace</button><button class="b" onclick="key('enter')">Enter</button><button class="b" onclick="key('search')">Search</button></div>
   </div>
-  <p style="color:var(--dim);padding:0 4px">These keys go to SlopFlix exactly like the remote control's, so every screen of the app can be driven from here. The Home button and the volume belong to the box and can't be sent.</p>
+  <p style="color:var(--dim);padding:0 4px">These keys go to SlopFlix exactly like the remote control's, so every screen of the app can be driven from here. The Home button belongs to the box and can't be sent. With HDMI sound, the volume buttons go to the TV or soundbar, and Mute switches its sound off or back on.</p>
 </section>
 
 <section id="s-settings">
@@ -417,7 +417,7 @@ let player=null,seeking=false;
 function resetDelay(cmd,key){const v=player&&player[key];if(v)pc(cmd,-v)}
 function pc(cmd,value){guard(api('/api/player',{cmd:cmd,value:value===undefined?null:value}).then(()=>setTimeout(pollPlayer,300)))}
 function key(k){guard(api('/api/key',{key:k}))}
-function showVol(v){if(!v||v.vol===undefined)return;const t=v.fixed?'TV volume (HDMI-CEC)':(v.muted?'Muted':'Volume '+v.vol+'/'+v.max);document.querySelectorAll('.volv').forEach(e=>e.textContent=t)}
+function showVol(v){if(!v||v.vol===undefined)return;const t=v.fixed?'Sent to the TV or soundbar (its level can\'t be shown)':(v.muted?'Muted':'Volume '+v.vol+'/'+v.max);document.querySelectorAll('.volv').forEach(e=>e.textContent=t)}
 function vol(by){guard(api('/api/volume',by?{by:by}:{mute:true}).then(showVol))}
 function sendText(){const t=$('typed').value;if(t)guard(api('/api/text',{text:t}).then(()=>{$('typed').value=''}))}
 $('seek').oninput=()=>{seeking=true};
@@ -545,7 +545,7 @@ function browsePlay(server,id,restart){guard(api('/api/browse/play',{server:serv
 
 // Nova options
 const NOVA_OPTS=[
- ['passthrough','Audio passthrough',[[-1,'Auto (Nova IEC, when SlopFlix passthrough is on)'],[0,'Off (decode to PCM)'],[1,'Nova IEC encapsulation'],[2,'System encapsulation (AudioTrack encoded)'],[3,'Re-encode to AC3']],'Changes the playing film\'s audio at once.'],
+ ['passthrough','Audio passthrough',[[-1,'Auto (Nova IEC, when SlopFlix passthrough is on)'],[0,'Off (decode to PCM)'],[1,'Nova IEC encapsulation'],[2,'System encapsulation (AudioTrack encoded)'],[3,'Re-encode to AC3']],'Reopens the playing film where it is.'],
  ['decoder','Video decoder',[[0,'Auto (hardware first)'],[4,'MediaCodec only'],[1,'Software']],'Next film.'],
  ['audioDecoder','Audio decoder',[[1,'FFmpeg'],[2,'MediaCodec'],[0,'Auto']],'Next film.'],
  ['audioInterface','Audio output',[[0,'Auto'],[1,'AudioTrack'],[2,'OpenSL ES']],'Next film.'],
@@ -571,7 +571,7 @@ const PIC_LEVELS=[[0,'Off'],[1,'Low'],[2,'Medium'],[3,'High']];
 const PIC_OPTS=[['aisr','hasAisr','AI-SR (AI upscaling to the output resolution)'],['aipq','hasAipq','AI-PQ (picture tuning by scene)'],['aicolor','hasAicolor','AI Color']];
 function boxPicRender(p){
  // Shown only on boxes with Amlogic's AI picture controls (at least one of them).
- const any=p.supported&&PIC_OPTS.some(([k,has])=>p[has]);$('boxPicSec').hidden=!any;if(!any)return;
+ const any=p.supported&&PIC_OPTS.some(([k,has])=>p[has]);$('boxPicSec').hidden=!any&&!p.blocked;if(p.blocked){$('boxPic').textContent='This box\'s firmware no longer lets apps change its AI picture settings, so they can\'t be shown or set here.';return}if(!any)return;
  let h=PIC_OPTS.filter(([k,has])=>p[has]).map(([k,has,label])=>'<div style="margin-bottom:12px"><small style="display:block;font-weight:600;margin-bottom:4px">'+esc(label)+'</small><select style="width:100%" onchange="boxPicSet({'+k+':+this.value})">'+PIC_LEVELS.map(([v,t])=>'<option value="'+v+'"'+(p[k]===v?' selected':'')+'>'+t+'</option>').join('')+(p[k]==null||p[k]<0||p[k]>3?'<option selected>? ('+esc(p[k])+')</option>':'')+'</select></div>').join('');
  h+='<div><small style="display:block;font-weight:600;margin-bottom:4px">AI-SR demo (split screen: one side with AI-SR, one without)</small><select style="width:100%" onchange="boxPicSet({demo:this.value===\'1\'})"><option value="0"'+(p.demo?'':' selected')+'>Off</option><option value="1"'+(p.demo?' selected':'')+'>On</option></select></div>';
  h+='<p id="aisrNow" style="font-weight:600;margin:10px 0 0"></p>';

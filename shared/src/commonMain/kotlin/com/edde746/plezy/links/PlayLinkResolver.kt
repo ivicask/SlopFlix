@@ -75,7 +75,14 @@ class PlayLinkResolver(private val sources: PlayLinkSources, private val serverW
         is PlayTarget.Catalog -> resolveCatalog(target, link.mode)
     }
 
-    private suspend fun resolveItem(target: PlayTarget.Item, mode: PlayMode): PlayLinkResolution {
+    /** The title a [DeepLink.Details] opens the page of: [target] itself, never an episode picked to play. */
+    suspend fun locate(target: PlayTarget): PlayLinkResolution = when (target) {
+        is PlayTarget.Item -> resolveItem(target, mode = null)
+        is PlayTarget.Catalog -> resolveCatalog(target, mode = null)
+    }
+
+    /** [mode] null: the item itself, whatever its kind. */
+    private suspend fun resolveItem(target: PlayTarget.Item, mode: PlayMode?): PlayLinkResolution {
         val download = sources.downloadedItem(target.serverId, target.itemId)?.takeIf { it.kind.isVideo }
         fun usable() = sources.isServerOnline(target.serverId) && sources.clientFor(target.serverId) != null
         // A download plays at once instead of after waiting out an absent server.
@@ -94,7 +101,7 @@ class PlayLinkResolver(private val sources: PlayLinkSources, private val serverW
         return forItem(client, item.onServer(target.serverId), mode)
     }
 
-    private suspend fun resolveCatalog(target: PlayTarget.Catalog, mode: PlayMode): PlayLinkResolution = coroutineScope {
+    private suspend fun resolveCatalog(target: PlayTarget.Catalog, mode: PlayMode?): PlayLinkResolution = coroutineScope {
         // Discover answers while the servers connect.
         val withPlexHash = async { withPlexHash(target) }
         if (!waitFor(sources.hasOnlineServers)) {
@@ -128,6 +135,7 @@ class PlayLinkResolver(private val sources: PlayLinkSources, private val serverW
             val fresh = copies.map { async { refreshed(it) } }.awaitAll()
             return@coroutineScope PlayLinkResolution.Item(fresh.watchedLast { it })
         }
+        if (mode == null) return@coroutineScope PlayLinkResolution.Item(copies.first().let { it.item.onServer(it.serverId) })
         if (mode == PlayMode.SHUFFLE) return@coroutineScope PlayLinkResolution.Shuffle(copies.first().item)
 
         // Next: the copy being watched, and of several the one watched last.
@@ -175,9 +183,10 @@ class PlayLinkResolver(private val sources: PlayLinkSources, private val serverW
         OnDeck(copy, copy.item, null)
     }
 
-    private suspend fun forItem(client: MediaBackend, item: MediaItem, mode: PlayMode): PlayLinkResolution = when (item.kind) {
+    private suspend fun forItem(client: MediaBackend, item: MediaItem, mode: PlayMode?): PlayLinkResolution = when (item.kind) {
         MediaKind.MOVIE, MediaKind.EPISODE, MediaKind.CLIP -> PlayLinkResolution.Item(item)
         MediaKind.SHOW, MediaKind.SEASON -> when {
+            mode == null -> PlayLinkResolution.Item(item)
             mode == PlayMode.SHUFFLE -> PlayLinkResolution.Shuffle(item)
             else -> {
                 val onDeck = if (item.kind == MediaKind.SHOW) onDeck(Copy(client, item)).episode else null

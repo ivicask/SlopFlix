@@ -287,7 +287,7 @@ fun PlayerScreen(
                     }
                 }
             }
-            .pointerHoverIcon(if (state.controlsVisible || formFactor != FormFactor.DESKTOP) PointerIcon.Default else HiddenPointerIcon)
+            .pointerHoverIcon(LocalHiddenPointerIcon.current?.takeUnless { state.controlsVisible || formFactor != FormFactor.DESKTOP } ?: PointerIcon.Default)
             .onPreviewKeyEvent { onKey(it, bubbling = false) }
             .onKeyEvent { onKey(it, bubbling = true) }
             .onFocusChanged {
@@ -429,6 +429,7 @@ private fun Modifier.scrim(hdr: Boolean, titleBottom: Float): Modifier = drawWit
     val brush = Brush.verticalGradient(*ControlsScrim.stops(hdr, top = top).map { it.position to Color.Black.copy(alpha = it.alpha) }.toTypedArray())
     onDrawBehind { drawRect(brush) }
 }
+
 
 /**
  * The player's layers above the video: the click and wheel surface, the controls, and every panel. [bounds] is the

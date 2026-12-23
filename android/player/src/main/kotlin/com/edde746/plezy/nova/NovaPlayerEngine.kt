@@ -668,6 +668,8 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         deathPending = false
         handler.removeCallbacks(deathReport)
         stopAutoSync()
+        // The delays learned while it played, written once (they stay in memory while it plays).
+        AutoSyncMemory.flush(context)
         com.edde746.plezy.settings.WebRemoteInfo.subtitleAutoSyncUnsupported.value = null
         subtitlePaths.clear()
         subtitleIds.clear()
@@ -1033,6 +1035,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
             if (wanted == passthroughWanted) return@post
             passthroughWanted = wanted
             NovaSettings.lastPassthrough = wanted
+            if (reopenForPassthrough()) return@post
             configureAudio()
             val p = player
             if (p != null && prepared) p.refreshAudioOutput() else if (p != null) audioDirty = true
@@ -1097,14 +1100,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         // seconds at a time. Extra codecs can still ask for JOC.
         codecs = codecs and (1L shl AudioFormat.ENCODING_E_AC3_JOC).inv()
         codecs = codecs or NovaSettings.long(NovaSettings.KEY_EXTRA_CODECS)
-        val forced = NovaSettings.int(NovaSettings.KEY_PASSTHROUGH)
-        val mode = when {
-            forced >= 0 -> forced
-            // Nova's own IEC 61937 packing: the Amlogic HAL sends it untouched (no MS12, no MAT re-wrap, steady
-            // latency). System encapsulation (2) muted the soundbar for seconds and left lips out of sync on the box.
-            passthroughWanted -> 1
-            else -> 0
-        }
+        val mode = passthroughMode()
         val pcm = when {
             appChannels == AudioChannels.STEREO -> 2
             appChannels == AudioChannels.SURROUND_51 -> 6
@@ -1129,6 +1125,31 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
         LibAvos.setSpatializerEnabled(false)
         LibAvos.setDownmix(if (mode == 0 && downmix) 1 else 0)
         Log.i(TAG, "Audio: passthrough mode $mode, HDMI codecs 0x${codecs.toString(16)}, max PCM $pcm ch")
+        return true
+    }
+
+    /** The passthrough mode the engine is to use: the web remote's choice, else SlopFlix's own passthrough setting. */
+    private fun passthroughMode(): Int {
+        val forced = NovaSettings.int(NovaSettings.KEY_PASSTHROUGH)
+        return when {
+            forced >= 0 -> forced
+            // Nova's own IEC 61937 packing: the Amlogic HAL sends it untouched (no MS12, no MAT re-wrap, steady
+            // latency). System encapsulation (2) muted the soundbar for seconds and left lips out of sync on the box.
+            passthroughWanted -> 1
+            else -> 0
+        }
+    }
+
+    /**
+     * A new passthrough mode under a playing film: the engine's setPassthrough shuts its audio output while the player
+     * thread still asks it for the mode (a crash in audio_interface_get_passthrough), so the film is reported as an
+     * interrupted stream and the session reopens it where it was, in the new mode, as for the Dolby Vision mode.
+     */
+    private fun reopenForPassthrough(): Boolean {
+        val mode = passthroughMode()
+        if (mode == appliedPassthrough || appliedPassthrough == Int.MIN_VALUE || player == null || !prepared || released) return false
+        Log.i(TAG, "Passthrough mode changed to $mode at ${state.positionSeconds} s: reopening the film where it is")
+        publish { s -> s.copy(eof = true, transportFault = true, reopenAsked = true, buffering = false) }
         return true
     }
 
@@ -1158,6 +1179,7 @@ class NovaPlayerEngine(context: Context) : AndroidOutputEngine {
             publish { s -> s.copy(eof = true, transportFault = true, reopenAsked = true, buffering = false) }
             return
         }
+        if (reopenForPassthrough()) return
         if (configureAudio(live = true)) {
             val p = player?.takeIf { prepared }
             if (p != null) {
